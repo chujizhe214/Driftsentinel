@@ -129,8 +129,8 @@ onMounted(initialize)
       </div>
     </main>
     <div class="toast-stack" aria-live="polite">
-      <div v-for="t in store.toasts" :key="t.id" class="toast" :class="{ error: t.error }">
-        <Icon :name="t.error ? 'warning' : 'success'" />
+      <div v-for="t in store.toasts" :key="t.id" class="toast" :class="t.tone">
+        <Icon :name="t.tone === 'error' ? 'warning' : 'success'" />
         <span>{{ t.text }}</span>
         <button
           class="icon-btn"

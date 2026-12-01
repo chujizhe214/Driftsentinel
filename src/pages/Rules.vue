@@ -31,8 +31,8 @@ const fields = [
   },
   {
     key: 'pvalue' as const,
-    label: '统计检验 p 值',
-    desc: 'KS 和卡方检验的显著性水平。',
+    label: 'BH 校正后 p 值阈值',
+    desc: '每次检测后，对本次所有字段的 KS / 卡方 p 值做 Benjamini–Hochberg 校正，再用校正值判断关注。0.05 是目标假发现率阈值。',
     min: 0.001,
     max: 0.5,
     step: 0.001,
@@ -172,7 +172,7 @@ async function save() {
           </div>
           <div class="kv">
             <span>KS / 卡方</span>
-            <strong class="mono">p &lt; {{ store.rules.pvalue }}</strong>
+            <strong class="mono">BH p &lt; {{ store.rules.pvalue }}</strong>
           </div>
           <div class="kv">
             <span>缺失率上限</span>

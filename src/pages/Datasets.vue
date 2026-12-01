@@ -203,17 +203,17 @@ async function remove() {
   <div v-if="!filtered.length" class="info-strip mb-16">
     {{ query ? '当前分类下没有匹配的数据集。' : '当前分类暂无数据集。' }}
   </div>
-  <div class="grid dataset-grid">
+  <div class="grid catalog-grid">
     <article
       v-for="d in filtered"
       :key="d.id"
-      class="dataset-card"
+      class="catalog-card dataset-card"
       :class="{ active: d.id === store.activeDatasetId && datasetRole(d) === 'reference' }"
       @click="detailId = d.id"
     >
       <div class="flex between">
         <div class="file-tile"><Icon name="database" :size="19" /></div>
-        <div class="flex dataset-card-status">
+        <div class="flex catalog-card-status">
           <span
             v-if="d.id === store.activeDatasetId && datasetRole(d) === 'reference'"
             class="tag green"
@@ -262,18 +262,18 @@ async function remove() {
       </div>
       <h3>{{ d.name }}</h3>
       <p>{{ d.source }} · {{ date(d.createdAt).split(' ')[0] }}</p>
-      <div class="dataset-stats">
+      <div class="catalog-card-stats">
         <div>
           <strong>{{ d.profile.rows.toLocaleString() }}</strong>
-          <span>样本</span>
+          <small>样本</small>
         </div>
         <div>
           <strong>{{ d.profile.columns }}</strong>
-          <span>字段</span>
+          <small>字段</small>
         </div>
         <div>
           <strong>{{ percent(d.profile.missing) }}</strong>
-          <span>缺失率</span>
+          <small>缺失率</small>
         </div>
       </div>
       <div class="card-actions">
@@ -519,29 +519,8 @@ async function remove() {
   gap: 6px;
   white-space: nowrap;
 }
-.dataset-grid {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 275px), 1fr));
-  gap: 14px;
-}
 .dataset-card {
-  min-width: 0;
-  padding: 15px;
-}
-.dataset-card-status {
-  gap: 5px;
-}
-.dataset-card h3 {
-  margin-top: 11px;
-  overflow-wrap: anywhere;
-}
-.dataset-stats {
-  gap: 18px;
-  margin-top: 12px;
-  padding-top: 10px;
-}
-.dataset-card .card-actions {
-  margin-top: 11px;
-  padding-top: 10px;
+  cursor: pointer;
 }
 .dataset-upload {
   min-height: 175px;

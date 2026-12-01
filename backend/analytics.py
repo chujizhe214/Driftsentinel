@@ -1,7 +1,5 @@
 """Reproducible tabular stress tests, statistical tests and model evaluation."""
-import importlib.util
 import json
-import sys
 import time
 from pathlib import Path
 import numpy as np
@@ -156,7 +154,20 @@ def distribution(reference, current, typ):
     return {'labels': labels, 'reference': pa.tolist(), 'current': pb.tolist(), 'psi': psi}
 
 
-def detect(reference, current, label, rules):
+def benjamini_hochberg(pvalues):
+    """Return monotonic Benjamini-Hochberg adjusted p-values in the input order."""
+    valid = sorted((pvalue, index) for index, pvalue in enumerate(pvalues) if pvalue is not None)
+    adjusted = [None] * len(pvalues)
+    total = len(valid)
+    running = 1.0
+    for rank in range(total, 0, -1):
+        pvalue, index = valid[rank - 1]
+        running = min(running, pvalue * total / rank, 1.0)
+        adjusted[index] = running
+    return adjusted
+
+
+def detect(reference, current, label, rules, *, on_field=None):
     fields = []
     for name in reference:
         if name == label:
@@ -176,10 +187,27 @@ def detect(reference, current, label, rules):
                 statistic, pvalue, _, _ = chi2_contingency(counts, correction=False)
                 statistic, pvalue = float(statistic), float(pvalue)
         missing = float(b.isna().mean())
-        risk = 'critical' if dist['psi'] >= rules['critical'] else 'warning' if (dist['psi'] >= rules['warning'] or missing > rules['missing'] or pvalue is not None and pvalue < rules['pvalue']) else 'stable'
         fields.append({'name': name, 'type': typ, 'psi': dist['psi'], 'method': method,
                        'statistic': statistic, 'pvalue': pvalue, 'missing': missing,
-                       'referenceMissing': float(a.isna().mean()), 'risk': risk, 'distribution': dist})
+                       'referenceMissing': float(a.isna().mean()), 'risk': 'stable',
+                       'distribution': dist})
+        if on_field:
+            on_field(len(fields))
+
+    adjusted = benjamini_hochberg([field['pvalue'] for field in fields])
+    for field, adjusted_pvalue in zip(fields, adjusted):
+        field['adjustedPvalue'] = adjusted_pvalue
+        field['risk'] = (
+            'critical'
+            if field['psi'] >= rules['critical']
+            else 'warning'
+            if (
+                field['psi'] >= rules['warning']
+                or field['missing'] > rules['missing']
+                or adjusted_pvalue is not None and adjusted_pvalue < rules['pvalue']
+            )
+            else 'stable'
+        )
     return sorted(fields, key=lambda f: f['psi'], reverse=True)
 
 
@@ -203,32 +231,6 @@ def load_predictor(model):
             classes = np.where(proba >= .5, model['positiveClass'], model['negativeClass'])
             return classes, proba
         return predict
-    path = Path(model['path']).expanduser().resolve()
-    if not path.is_file() or path.suffix.lower() != '.py':
-        raise ValueError('模型适配器文件不存在或不是 .py 文件')
-    name = f'driftsentinel_adapter_{model["id"]}'
-    spec = importlib.util.spec_from_file_location(name, path)
-    module = importlib.util.module_from_spec(spec)
-    sys.path.insert(0, str(path.parent))
-    try:
-        spec.loader.exec_module(module)
-    finally:
-        sys.path.remove(str(path.parent))
-    if not callable(getattr(module, 'predict', None)):
-        raise ValueError('适配器必须提供可调用的 predict(X) 函数')
-    def predict(frame):
-        classes = np.asarray(module.predict(frame.copy()))
-        proba = None
-        if callable(getattr(module, 'predict_proba', None)):
-            raw = np.asarray(module.predict_proba(frame.copy()), dtype=float)
-            if raw.ndim == 2 and raw.shape[1] == 2:
-                proba = raw[:, 1]
-            elif raw.ndim == 1:
-                proba = raw
-            else:
-                raise ValueError('predict_proba 必须返回 (n,) 或 (n, 2)，第二列为正类概率')
-        return classes, proba
-    return predict
 
 
 def class_values(values):
@@ -290,7 +292,10 @@ def calibration(results, baseline, rules):
             tp=fp=fn=tn=0
             for r in selected:
                 affected = baseline['metrics']['f1']-r['evaluation']['metrics']['f1'] >= rules['impact']
-                detected = r['maxPsi'] >= threshold if family == 'psi' else r['minPvalue'] is not None and r['minPvalue'] < threshold if family == 'pvalue' else r['maxMissing'] >= threshold
+                adjusted_pvalue = r.get('minAdjustedPvalue')
+                if adjusted_pvalue is None:
+                    adjusted_pvalue = r['minPvalue']
+                detected = r['maxPsi'] >= threshold if family == 'psi' else adjusted_pvalue is not None and adjusted_pvalue < threshold if family == 'pvalue' else r['maxMissing'] >= threshold
                 tp += int(detected and affected); fp += int(detected and not affected)
                 fn += int(not detected and affected); tn += int(not detected and not affected)
             recall=tp/(tp+fn) if tp+fn else 0
@@ -327,24 +332,39 @@ def comparison_frames(reference, current, label, current_label):
     return reference[features].copy(), aligned, ignored
 
 
-def run_comparison(reference, current, model, request, progress, cancelled):
+def run_comparison(reference, current, model, request, progress, cancelled, *, predictor):
     started = time.perf_counter()
+    progress(10, '正在对齐基准与待检测字段')
     ref_features, cur_features, ignored = comparison_frames(reference, current, request['label'], request['current_label'])
     if cancelled():
         raise InterruptedError('检测已取消')
-    progress(15, '正在对齐基准与待检测字段，使用两份数据的全部样本')
-    predictor = load_predictor(model) if model else None
     ref_eval = ref_features.copy()
     cur_eval = cur_features.copy()
     if request['label']:
         ref_eval[request['label']] = reference[request['label']]
     if request['current_label']:
         cur_eval[request['current_label']] = current[request['current_label']]
+    if predictor:
+        progress(20, '正在评估模型在基准数据上的表现')
     baseline = evaluate(ref_eval, request['label'], model, predictor)
     if cancelled():
         raise InterruptedError('检测已取消')
-    progress(40, '正在计算实际数据的字段分布、PSI 与统计检验')
-    fields = detect(ref_features, cur_features, None, request['rules'])
+    field_count = len(ref_features.columns)
+    field_progress = 30
+    progress(field_progress, f'正在检测字段漂移 · 已完成 0/{field_count} 个字段')
+
+    def report_field(done):
+        nonlocal field_progress
+        if cancelled():
+            raise InterruptedError('检测已取消')
+        value = 30 + 45 * done // field_count
+        if value > field_progress:
+            field_progress = value
+            progress(value, f'正在检测字段漂移 · 已完成 {done}/{field_count} 个字段')
+
+    fields = detect(ref_features, cur_features, None, request['rules'], on_field=report_field)
+    if predictor:
+        progress(75, '正在评估模型在待检测数据上的表现')
     evaluation = evaluate(cur_eval, request['current_label'], model, predictor)
     if cancelled():
         raise InterruptedError('检测已取消')
@@ -355,23 +375,29 @@ def run_comparison(reference, current, model, request, progress, cancelled):
     if min(len(reference), len(current)) < request['rules']['min_samples']:
         warnings.append(f'至少一份数据少于规则要求的 {request["rules"]["min_samples"]} 个样本，统计结果请谨慎解读。')
     pvalues = [f['pvalue'] for f in fields if f['pvalue'] is not None]
+    adjusted_pvalues = [f['adjustedPvalue'] for f in fields if f['adjustedPvalue'] is not None]
     scenario = {'id': 'observed', 'type': 'observed', 'name': '实际采集数据', 'field': '全部基准特征', 'strength': 0,
                 'fields': fields, 'evaluation': evaluation, 'maxPsi': max(f['psi'] for f in fields),
-                'minPvalue': min(pvalues) if pvalues else None, 'maxMissing': max(f['missing'] for f in fields),
+                'minPvalue': min(pvalues) if pvalues else None,
+                'minAdjustedPvalue': min(adjusted_pvalues) if adjusted_pvalues else None,
+                'maxMissing': max(f['missing'] for f in fields),
                 'f1Drop': delta, 'impacted': delta >= request['rules']['impact'] if delta is not None else None}
-    progress(95, '实际数据检测完成，正在保存结果')
-    return clean({'mode': 'compare', 'baseline': baseline, 'scenarios': [scenario],
+    progress(95, '正在汇总实际检测结果')
+    return clean({'mode': 'compare', 'pvalueCorrection': 'benjamini-hochberg',
+                  'baseline': baseline, 'scenarios': [scenario],
                   'calibration': {'available': False, 'families': {}, 'reason': '单次实际数据对比不自动校准阈值。可使用已有监控规则，或在模拟压力测试中校准后应用。'},
                   'duration': round(time.perf_counter()-started, 3), 'rows': len(reference),
                   'currentRows': len(current), 'fields': len(fields), 'ignoredFields': ignored, 'warnings': warnings,
                   'assumption': '固定基准与本次实际采集数据按同名字段对比，使用全部样本，不生成模拟场景。分布变化不等于模型性能下降；有模型和有效真实标签时才计算性能，两批数据的性能差异也不能单独证明由漂移导致。'})
 
 
-def run_experiment(frame, model, request, progress, cancelled):
+def run_experiment(frame, model, request, progress, cancelled, *, predictor):
     started = time.perf_counter()
+    progress(10, '正在准备基准样本')
     if request['samples']:
         frame=frame.sample(n=request['samples'], replace=request['samples']>len(frame), random_state=request['seed']).reset_index(drop=True)
-    predictor=load_predictor(model) if model else None
+    if predictor:
+        progress(15, '正在评估模型在基准数据上的表现')
     baseline=evaluate(frame,request['label'],model,predictor)
     configs=[{'id':'control','type':'control','field':'', 'strength':0,'name':'对照组 · 无变化'}]
     names={'mean_shift':'均值偏移','variance':'方差变化','categorical':'类别比例','missing':'缺失值','outlier':'极端值'}
@@ -392,6 +418,8 @@ def run_experiment(frame, model, request, progress, cancelled):
     for index, config in enumerate(configs):
         if cancelled():
             raise InterruptedError('实验已取消')
+        progress(20 + 70 * index // len(configs),
+                 f'已完成 {index}/{len(configs)} 个场景 · 正在分析 {config["name"]}')
         if config['type']=='control':
             current=frame.copy()
         elif config['type']=='combined':
@@ -404,11 +432,20 @@ def run_experiment(frame, model, request, progress, cancelled):
         fields=detect(frame,current,request['label'],request['rules'])
         evaluation=evaluate(current,request['label'],model,predictor)
         pvalues=[f['pvalue'] for f in fields if f['pvalue'] is not None]
+        adjusted_pvalues=[f['adjustedPvalue'] for f in fields if f['adjustedPvalue'] is not None]
         delta=baseline['metrics']['f1']-evaluation['metrics']['f1'] if baseline and baseline['metrics'] and evaluation and evaluation['metrics'] else None
         results.append({**config,'fields':fields,'evaluation':evaluation,'maxPsi':max((f['psi'] for f in fields),default=0),
-                        'minPvalue':min(pvalues) if pvalues else None,'maxMissing':max((f['missing'] for f in fields),default=0),
+                        'minPvalue':min(pvalues) if pvalues else None,
+                        'minAdjustedPvalue':min(adjusted_pvalues) if adjusted_pvalues else None,
+                        'maxMissing':max((f['missing'] for f in fields),default=0),
                         'f1Drop':delta,'impacted':delta >= request['rules']['impact'] if delta is not None else None})
-        progress(round((index+1)/len(configs)*95),f'正在分析场景 {index+1}/{len(configs)} · {config["name"]}')
-    return clean({'baseline':baseline,'scenarios':results,'calibration':calibration(results,baseline,request['rules']),
+    if cancelled():
+        raise InterruptedError('实验已取消')
+    finished_scenarios = f'已完成 {len(configs)}/{len(configs)} 个场景'
+    progress(90, finished_scenarios + (' · 正在校准阈值' if baseline and baseline['metrics'] else ''))
+    calibrated = calibration(results, baseline, request['rules'])
+    progress(95, '正在汇总压力测试结果')
+    return clean({'pvalueCorrection':'benjamini-hochberg',
+                  'baseline':baseline,'scenarios':results,'calibration':calibrated,
                   'duration':round(time.perf_counter()-started,3),'rows':len(frame),'fields':len(frame.columns)-(1 if request['label'] else 0),
                   'assumption':'数值、缺失与极端值场景保留原始标签，仅衡量受控输入扰动下的稳健性；不代表真实线上概念漂移。'})

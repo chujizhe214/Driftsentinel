@@ -69,13 +69,16 @@ class RunRequest(BaseModel):
         return self
 
 
-class AdapterRequest(BaseModel):
+class ModelRegistration(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     version: str = Field(min_length=1, max_length=30)
-    path: str = Field(min_length=1, max_length=1000)
     positive_class: str = '1'
     negative_class: str = '0'
     consent: bool = False
+
+
+class AdapterRequest(ModelRegistration):
+    path: str = Field(min_length=1, max_length=1000)
 
 
 DatasetRole = Literal['reference', 'current']

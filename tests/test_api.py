@@ -162,6 +162,33 @@ def test_adapter_template_defaults_and_invalid_probability(client):
     assert client.get('/api/adapter-template?probability=invalid').status_code==422
 
 
+def test_imported_joblib_uses_saved_features_and_configured_positive_class(client, tmp_path):
+    import json
+    import pandas as pd
+    from joblib import dump
+    from sklearn.linear_model import LogisticRegression
+
+    frame = pd.DataFrame({'other': [1] * 60, 'value': range(60), 'label': [int(i >= 30) for i in range(60)]})
+    dataset_id = upload(client, 'joblib-validation.csv', frame)
+    model = LogisticRegression().fit(frame[['value']], frame['label'])
+    path = tmp_path / 'classifier.joblib'
+    dump(model, path)
+    metadata = {'name': 'File model', 'version': '1.0', 'positive_class': '0', 'negative_class': '1'}
+    files = {'file': (path.name, path.read_bytes())}
+    assert client.post('/api/models/joblib', files=files, data={'metadata': json.dumps(metadata)}).status_code == 422
+    response = client.post('/api/models/joblib', files=files, data={'metadata': json.dumps({**metadata, 'consent': True})})
+    assert response.status_code == 200, response.text
+    model_id = response.json()['id']
+    validated = client.post(f'/api/models/{model_id}/validate', json={'dataset_id': dataset_id})
+    assert validated.status_code == 200, validated.text
+    assert validated.json()['runtime']['sklearnVersion']
+    assert validated.json()['hasProba'] is True
+    result = run(client, request(dataset_id=dataset_id, model_id=model_id, label='label', samples=60, sweep=False,
+                                 scenarios=[{'id':'shift','type':'mean_shift','field':'value','strength':20}]))
+    assert result['status'] == 'completed', result
+    assert result['result']['baseline']['metrics']['auc'] == 1
+
+
 def test_rules_persist_and_affect_exports(client):
     rules=client.get('/api/rules').json()
     rules['warning']=.18
@@ -201,7 +228,7 @@ def test_builtin_dataset_role_is_restored_and_protected(client, old_role):
 def test_running_experiment_can_be_cancelled(client,monkeypatch):
     import importlib
     module=importlib.import_module('backend.app')
-    def slow_run(_frame,_model,_request,progress,cancelled):
+    def slow_run(_frame,_model,_request,progress,cancelled,*,predictor):
         progress(10,'Cancelable test step')
         while not cancelled():
             time.sleep(.01)

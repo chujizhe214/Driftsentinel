@@ -48,6 +48,11 @@ const activeTabIndex = computed(() => tabs.findIndex((item) => item.id === tab.v
 const completed = computed(() =>
   store.current?.status === 'completed' && store.current.result ? store.current : null,
 )
+const progressPercent = computed(() => Math.floor(store.progress))
+const runMessage = computed(() => store.current?.message || '正在提交实验…')
+const canCancel = computed(
+  () => store.current?.status === 'queued' || store.current?.status === 'running',
+)
 const fields = computed(
   () => dataset.value?.profile.fields.filter((f) => f.name !== dataset.value?.label) || [],
 )
@@ -115,7 +120,11 @@ const modelSummary = computed(() => {
   if (!model.value) return '无需接入模型'
   if (!compatible.value) return '模型与基准配置冲突'
   const status = { ready: '可用', unvalidated: '待校验', error: '校验失败' }[model.value.status]
-  return (model.value.kind === 'builtin' ? '内置模型' : '本地适配器') + ' · ' + status
+  return (
+    { builtin: '内置模型', adapter: '本地适配器', joblib: '模型文件' }[model.value.kind] +
+    ' · ' +
+    status
+  )
 })
 const nodes = computed(() => {
   const baseline = {
@@ -347,16 +356,28 @@ function activate(id: string) {
     </div>
   </nav>
   <div v-if="store.running && tab !== 'config'" class="experiment-banner">
-    <Icon name="loader" class="spin text-primary" :size="20" />
+    <Icon
+      :name="completed ? 'success' : 'loader'"
+      class="text-primary"
+      :class="{ spin: !completed }"
+      :size="20"
+    />
     <div class="progress-content">
       <div class="flex between">
         <strong>{{ store.current?.name || '准备运行实验' }}</strong>
-        <span class="small text-primary">{{ store.progress }}%</span>
+        <span class="small text-primary" aria-hidden="true">{{ progressPercent }}%</span>
       </div>
-      <div class="progress-track"><span :style="{ width: store.progress + '%' }"></span></div>
-      <p class="progress-message">{{ store.current?.message || '正在提交实验…' }}</p>
+      <div
+        class="progress-track"
+        role="progressbar"
+        aria-label="实验进度"
+        :aria-valuenow="progressPercent"
+      >
+        <span :style="{ width: store.progress + '%' }"></span>
+      </div>
+      <p class="progress-message" aria-live="polite">{{ runMessage }}</p>
     </div>
-    <button class="btn sm" @click="cancel">
+    <button class="btn sm" :disabled="!canCancel" @click="cancel">
       <Icon name="pause" :size="12" />
       取消
     </button>
@@ -406,15 +427,22 @@ function activate(id: string) {
           <h2 id="workflow-run-title">运行预览</h2>
         </div>
         <template v-if="store.running">
-          <div class="stack workflow-progress" aria-live="polite">
+          <div class="stack workflow-progress">
             <div class="flex between">
-              <strong>正在运行</strong>
-              <span class="mono">{{ store.progress }}%</span>
+              <strong>{{ completed ? '实验已完成' : '正在运行' }}</strong>
+              <span class="mono" aria-hidden="true">{{ progressPercent }}%</span>
             </div>
-            <div class="progress-track"><span :style="{ width: store.progress + '%' }"></span></div>
-            <p class="small muted">{{ store.current?.message || '正在提交实验…' }}</p>
+            <div
+              class="progress-track"
+              role="progressbar"
+              aria-label="实验进度"
+              :aria-valuenow="progressPercent"
+            >
+              <span :style="{ width: store.progress + '%' }"></span>
+            </div>
+            <p class="small muted" aria-live="polite">{{ runMessage }}</p>
           </div>
-          <button class="btn full" @click="cancel">取消运行</button>
+          <button class="btn full" :disabled="!canCancel" @click="cancel">取消运行</button>
         </template>
         <template v-else>
           <dl class="workflow-run-stats">

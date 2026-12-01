@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import type { ChartConfiguration } from 'chart.js'
 import { store, openExperiment, refreshExperiments, notify, run } from '../store'
 import { api, date, download } from '../api'
 import { chartPalette } from '../chartPalette'
 import type { Experiment } from '../types'
+import Chart from '../components/Chart.vue'
 import Icon from '../components/Icon.vue'
 import Modal from '../components/Modal.vue'
 const router = useRouter()
@@ -12,6 +14,7 @@ const search = ref(''),
   status = ref('all'),
   page = ref(1),
   deleting = ref(''),
+  opening = ref(''),
   refreshing = ref(false)
 const labels: Record<string, string> = {
   completed: '已完成',
@@ -36,15 +39,108 @@ const rows = computed(() =>
     Math.min(page.value, pages.value) * 10,
   ),
 )
-async function open(e: Experiment) {
+const trendModes = [
+  { id: 'stress', label: '模拟压力测试', metric: '受影响场景数', color: chartPalette.f1 },
+  { id: 'compare', label: '实际数据对比', metric: '需关注字段数', color: chartPalette.psi },
+] as const
+const trendMode = ref<'stress' | 'compare'>(
+  store.experiments.find((e) => e.status === 'completed')?.request.mode ?? 'stress',
+)
+const trendMetric = computed(() => trendModes.find(({ id }) => id === trendMode.value)!)
+const trendEntries = computed(() =>
+  filtered.value
+    .filter(
+      (e) =>
+        e.status === 'completed' && e.summary && (e.request.mode ?? 'stress') === trendMode.value,
+    )
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+    .slice(0, 12)
+    .reverse(),
+)
+const trendSelection = ref('')
+watch(
+  trendEntries,
+  (entries) => {
+    if (!entries.some((e) => e.id === trendSelection.value))
+      trendSelection.value = entries.at(-1)?.id ?? ''
+  },
+  { immediate: true },
+)
+const trendConfig = computed<ChartConfiguration<'line'>>(() => ({
+  type: 'line',
+  data: {
+    labels: trendEntries.value.map((e) =>
+      new Date(e.createdAt).toLocaleString('zh-CN', {
+        month: 'numeric',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      }),
+    ),
+    datasets: [
+      {
+        label: trendMetric.value.metric,
+        data: trendEntries.value.map(({ summary }) =>
+          trendMode.value === 'compare' ? (summary?.driftFields ?? null) : summary!.impacted,
+        ),
+        borderColor: trendMetric.value.color,
+        pointBackgroundColor: '#141417',
+        pointBorderColor: trendMetric.value.color,
+        pointBorderWidth: 2,
+        pointRadius: 4,
+        pointHoverRadius: 6,
+        pointHitRadius: 12,
+        borderWidth: 2,
+        tension: 0,
+      },
+    ],
+  },
+  options: {
+    responsive: true,
+    maintainAspectRatio: false,
+    animation: false,
+    interaction: { mode: 'nearest', intersect: true },
+    layout: { padding: { top: 8, right: 7, bottom: 6, left: 7 } },
+    plugins: { legend: { display: false } },
+    scales: {
+      x: {
+        grid: { display: false },
+        ticks: { color: chartPalette.lineText, maxTicksLimit: 8, maxRotation: 0 },
+      },
+      y: {
+        beginAtZero: true,
+        suggestedMax: 1,
+        grid: { color: chartPalette.lineGrid },
+        ticks: { color: chartPalette.lineText, precision: 0 },
+      },
+    },
+  },
+}))
+function openTrendPoint(index: number) {
+  const entry = trendEntries.value[index]
+  if (entry) {
+    trendSelection.value = entry.id
+    void open(entry, 'report')
+  }
+}
+function openSelectedReport() {
+  const entry = trendEntries.value.find((e) => e.id === trendSelection.value)
+  if (entry) void open(entry, 'report')
+}
+async function open(e: Experiment, tab = e.status === 'completed' ? 'results' : 'config') {
+  if (opening.value) return
+  opening.value = e.id
   try {
     await openExperiment(e.id)
     await router.push({
       path: '/',
-      query: { tab: e.status === 'completed' ? 'results' : 'config' },
+      query: { tab },
     })
   } catch (err) {
     notify(String(err), true)
+  } finally {
+    opening.value = ''
   }
 }
 async function rerun(e: Experiment) {
@@ -158,6 +254,56 @@ async function remove() {
       </button>
     </div>
   </div>
+  <section class="panel mb-20 history-trend">
+    <header class="panel-head">
+      <div>
+        <h2>实验趋势</h2>
+        <p>{{ trendMetric.metric }} · 最近 {{ trendEntries.length }} 次已完成实验</p>
+      </div>
+      <div
+        class="segmented-control"
+        role="group"
+        aria-label="趋势实验模式"
+        :style="{
+          '--segment-count': trendModes.length,
+          '--selected-segment': trendModes.findIndex(({ id }) => id === trendMode),
+        }"
+      >
+        <button
+          v-for="mode in trendModes"
+          :key="mode.id"
+          type="button"
+          :aria-pressed="trendMode === mode.id"
+          @click="trendMode = mode.id"
+        >
+          {{ mode.label }}
+        </button>
+      </div>
+    </header>
+    <div v-if="trendEntries.length" class="panel-body">
+      <Chart
+        :config="trendConfig"
+        :point-labels="trendEntries.map((e) => e.name)"
+        :label="trendMetric.label + ' · ' + trendMetric.metric"
+        :height="185"
+        @select="openTrendPoint"
+      />
+      <div class="history-trend-actions">
+        <div class="form-field">
+          <select v-model="trendSelection" aria-label="选择趋势实验">
+            <option v-for="entry in trendEntries" :key="entry.id" :value="entry.id">
+              {{ date(entry.createdAt) }} · {{ entry.name }}
+            </option>
+          </select>
+        </div>
+        <button type="button" class="btn" :disabled="!!opening" @click="openSelectedReport">
+          <Icon name="file" :size="14" />
+          查看报告
+        </button>
+      </div>
+    </div>
+    <p v-else class="panel-body muted">当前筛选下没有已完成的{{ trendMetric.label }}。</p>
+  </section>
   <section class="panel">
     <div v-if="rows.length" class="table-scroll">
       <table>
@@ -272,3 +418,26 @@ async function remove() {
     </template>
   </Modal>
 </template>
+
+<style scoped>
+.history-trend .panel-head {
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.history-trend .segmented-control button {
+  white-space: nowrap;
+}
+.history-trend-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+}
+.history-trend-actions .form-field {
+  width: min(100%, 380px);
+  min-width: 0;
+}
+.history-trend-actions button {
+  flex: none;
+}
+</style>

@@ -3,7 +3,18 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
-from backend.analytics import read_csv, generate, distribution, detect, profile, load_predictor, evaluate, validate_output, calibration
+from backend.analytics import (
+    benjamini_hochberg,
+    calibration,
+    detect,
+    distribution,
+    evaluate,
+    generate,
+    load_predictor,
+    profile,
+    read_csv,
+    validate_output,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -39,6 +50,33 @@ def test_identical_data_psi_zero_and_new_values_finite(frame):
     shifted=frame.value+1000
     assert np.isfinite(distribution(frame.value,shifted,'numeric')['psi'])
     assert distribution(frame.value,shifted,'numeric')['psi']>1
+
+
+def test_benjamini_hochberg_adjusts_pvalues_monotonically_and_keeps_missing_values():
+    adjusted = benjamini_hochberg([.01, .04, .03, .2, None])
+    assert adjusted == pytest.approx([.04, 4 / 75, 4 / 75, .2, None])
+
+
+def test_field_risk_uses_adjusted_pvalues_across_all_tested_fields(frame, monkeypatch):
+    from types import SimpleNamespace
+    import backend.analytics as analytics
+
+    reference = pd.DataFrame({f'feature_{i}': frame['value'] for i in range(16)})
+
+    def fake_ks(sample_a, sample_b, method):
+        return SimpleNamespace(statistic=.01, pvalue=.01 if sample_a.name == 'feature_0' else .5)
+
+    monkeypatch.setattr(analytics, 'ks_2samp', fake_ks)
+    fields = detect(reference, reference, None, {
+        'warning': .5,
+        'critical': .6,
+        'pvalue': .05,
+        'missing': .1,
+    })
+    first = next(field for field in fields if field['name'] == 'feature_0')
+    assert first['pvalue'] == .01
+    assert first['adjustedPvalue'] == pytest.approx(.16)
+    assert first['risk'] == 'stable'
 
 
 @pytest.mark.parametrize('typ,strength',[('mean_shift',20),('variance',80),('missing',30),('outlier',10),('categorical',75)])

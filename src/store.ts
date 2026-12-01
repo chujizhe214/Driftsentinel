@@ -46,7 +46,7 @@ export const store = reactive({
   currentId: previous.currentId || '',
   running: false,
   progress: 0,
-  toasts: [] as { id: number; text: string; error: boolean }[],
+  toasts: [] as { id: number; text: string; tone: 'default' | 'error' | 'success' }[],
   health: null as { version: string; storage: string; mode: string } | null,
 })
 const previousDatasetRoles = computed(() => {
@@ -94,15 +94,64 @@ export const modelInputProblem = computed(() => {
 })
 export const compatible = computed(() => !modelInputProblem.value)
 let timer: ReturnType<typeof setTimeout> | undefined
+let tracking = 0
+let progressMotion: { target: number; done: Promise<void>; stop: () => void } | undefined
 
-export function notify(text: string, error = false) {
+function resetExperimentTracking() {
+  clearTimeout(timer)
+  progressMotion?.stop()
+  return ++tracking
+}
+
+function animateProgress(target: number) {
+  if (progressMotion?.target === target) return progressMotion.done
+  progressMotion?.stop()
+  const from = store.progress
+  if (target <= from || document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    store.progress = target
+    return Promise.resolve()
+  }
+
+  const duration = Math.min(720, Math.max(180, (target - from) * 8))
+  const start = performance.now()
+  let frame = 0
+  let stop = () => {}
+  const done = new Promise<void>((resolve) => {
+    const fallback = setTimeout(finish, duration + 50)
+    stop = () => {
+      cancelAnimationFrame(frame)
+      clearTimeout(fallback)
+      progressMotion = undefined
+      resolve()
+    }
+    function finish() {
+      store.progress = target
+      stop()
+    }
+    function update(now: number) {
+      const elapsed = Math.max(0, (now - start) / duration)
+      if (elapsed >= 1) {
+        finish()
+        return
+      }
+      store.progress = from + (target - from) * elapsed
+      frame = requestAnimationFrame(update)
+    }
+    frame = requestAnimationFrame(update)
+  })
+  progressMotion = { target, done, stop }
+  return done
+}
+
+export function notify(text: string, variant: boolean | 'success' = false) {
   const id = Date.now() + Math.random()
-  store.toasts.push({ id, text, error })
+  const tone = variant === 'success' ? 'success' : variant ? 'error' : 'default'
+  store.toasts.push({ id, text, tone })
   setTimeout(
     () => {
       store.toasts = store.toasts.filter((t) => t.id !== id)
     },
-    error ? 8000 : 4000,
+    tone === 'error' ? 8000 : 4000,
   )
 }
 export const scenarioMeta = {
@@ -286,28 +335,45 @@ export async function refreshExperiments() {
   store.experiments = await api<Experiment[]>('/experiments')
 }
 export async function openExperiment(id: string) {
-  clearTimeout(timer)
-  store.current = await api<Experiment>(`/experiments/${id}`)
+  const version = tracking
+  const item = await api<Experiment>(`/experiments/${id}`)
+  if (version !== tracking) return
+  const nextVersion = resetExperimentTracking()
+  store.current = item
   store.currentId = id
-  store.running = ['queued', 'running'].includes(store.current.status)
-  store.progress = store.current.progress
-  if (store.running) timer = setTimeout(() => poll(id), 650)
+  store.running = item.status === 'queued' || item.status === 'running'
+  store.progress = item.progress
+  if (store.running) timer = setTimeout(() => poll(id, nextVersion), 250)
 }
-async function poll(id: string) {
+
+async function trackExperiment(item: Experiment, version: number) {
+  store.current = item
+  store.currentId = item.id
+  if (item.status === 'queued' || item.status === 'running') {
+    void animateProgress(item.progress)
+    timer = setTimeout(() => poll(item.id, version), 250)
+    return
+  }
+  if (item.status === 'completed') {
+    await animateProgress(item.progress)
+    if (version !== tracking) return
+    notify('实验已完成，结果已保存到本机', 'success')
+  } else {
+    progressMotion?.stop()
+    store.progress = item.progress
+    notify(item.error || '实验已取消', item.status === 'failed')
+  }
+  store.running = false
+  await refreshExperiments()
+}
+
+async function poll(id: string, version: number) {
   try {
     const item = await api<Experiment>(`/experiments/${id}`)
-    store.current = item
-    store.progress = item.progress
-    store.running = ['queued', 'running'].includes(item.status)
-    if (store.running) timer = setTimeout(() => poll(id), 650)
-    else {
-      await refreshExperiments()
-      notify(
-        item.status === 'completed' ? '实验已完成，结果已保存到本机' : item.error || '实验已取消',
-        item.status === 'failed',
-      )
-    }
+    if (version === tracking) await trackExperiment(item, version)
   } catch (e) {
+    if (version !== tracking) return
+    progressMotion?.stop()
     store.running = false
     notify(String(e), true)
   }
@@ -334,20 +400,25 @@ export async function run(overrides?: Partial<RunRequest>) {
     rules: store.rules,
   }
   if (overrides?.dataset_id) Object.assign(payload, overrides)
+  const version = resetExperimentTracking()
+  const previous = store.current
+  store.current = null
   store.progress = 0
   store.running = true
   try {
     const item = await post<Experiment>('/experiments', payload)
-    store.current = item
-    await openExperiment(item.id)
-    await refreshExperiments()
+    if (version !== tracking) return
+    store.experiments.unshift(item)
+    await trackExperiment(item, version)
   } catch (e) {
+    if (version !== tracking) return
+    store.current ??= previous
     store.running = false
     notify(e instanceof Error ? e.message : String(e), true)
   }
 }
 export async function cancel() {
-  if (store.current) {
+  if (store.current?.status === 'queued' || store.current?.status === 'running') {
     await post(`/experiments/${store.current.id}/cancel`)
     notify('正在取消，当前计算步骤结束后停止')
   }

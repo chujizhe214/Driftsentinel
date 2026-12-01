@@ -35,9 +35,11 @@ export interface Model {
   id: string
   name: string
   version: string
-  kind: 'builtin' | 'adapter'
+  kind: 'builtin' | 'adapter' | 'joblib'
   algorithm: string
   path: string
+  filename?: string
+  runtime?: { sklearnVersion: string; isolated: boolean }
   status: 'ready' | 'unvalidated' | 'error'
   positiveClass: string
   negativeClass: string
@@ -103,6 +105,7 @@ export interface Detection {
   method: string
   statistic: number | null
   pvalue: number | null
+  adjustedPvalue?: number | null
   missing: number
   referenceMissing: number
   risk: 'critical' | 'warning' | 'stable'
@@ -118,6 +121,7 @@ export interface ScenarioResult {
   evaluation: Evaluation | null
   maxPsi: number
   minPvalue: number | null
+  minAdjustedPvalue?: number | null
   maxMissing: number
   f1Drop: number | null
   impacted: boolean | null
@@ -143,6 +147,7 @@ export interface Family {
 export interface Result {
   mode?: 'stress' | 'compare'
   baseline: Evaluation | null
+  pvalueCorrection?: 'benjamini-hochberg'
   scenarios: ScenarioResult[]
   calibration: { available: boolean; reason?: string; families: Record<string, Family> }
   duration: number

@@ -5,14 +5,11 @@ import type { Experiment, Metrics } from '../types'
 import { number, percent } from '../api'
 import { chartPalette } from '../chartPalette'
 import Chart from './Chart.vue'
+import FieldDriftReport from './FieldDriftReport.vue'
 import HelpTip from './HelpTip.vue'
 import Icon from './Icon.vue'
-import Modal from './Modal.vue'
 const props = defineProps<{ experiment: Experiment; compact?: boolean }>()
 const selectedId = ref('')
-const selectedField = ref('')
-const showField = ref(false)
-const visibleDistribution = ref({ reference: true, current: true })
 const result = computed(() => props.experiment.result!)
 const comparing = computed(() => props.experiment.request.mode === 'compare')
 watch(
@@ -64,9 +61,6 @@ const modelMetricColors = {
   f1: chartPalette.f1,
   auc: chartPalette.auc,
 }
-const field = computed(
-  () => current.value.fields.find((f) => f.name === selectedField.value) || current.value.fields[0],
-)
 const changed = computed(() => current.value.fields.filter((f) => f.risk !== 'stable').length)
 const rule = computed(() => props.experiment.request.rules)
 function f1Status(drop: number | null, impacted: boolean | null) {
@@ -209,43 +203,6 @@ const trend = computed<ChartConfiguration>(() => {
     },
   }
 })
-const distributionSeries = computed(
-  () =>
-    [
-      { key: 'reference', label: '基准', color: chartPalette.distributionBaseline },
-      {
-        key: 'current',
-        label: comparing.value ? '待检测数据' : '当前场景',
-        color: chartPalette.distributionScenario,
-      },
-    ] as const,
-)
-const distChart = computed<ChartConfiguration>(() => {
-  const distribution = field.value?.distribution
-  const datasets = distributionSeries.value.map(({ key, label, color }) => ({
-    label,
-    data: distribution?.[key] ?? [],
-    backgroundColor: color,
-    borderRadius: 4,
-    hidden: !visibleDistribution.value[key],
-  }))
-  return {
-    type: 'bar',
-    data: { labels: distribution?.labels ?? [], datasets },
-    options: {
-      ...chartOptions,
-      plugins: { legend: { display: false } },
-      scales: {
-        ...chartOptions.scales,
-        y: {
-          ...chartOptions.scales.y,
-          beginAtZero: true,
-          suggestedMax: Math.max(0, ...datasets.flatMap(({ data }) => data)),
-        },
-      },
-    },
-  }
-})
 const roc = computed<ChartConfiguration>(() => ({
   type: 'line',
   data: {
@@ -274,6 +231,7 @@ const roc = computed<ChartConfiguration>(() => ({
   options: {
     ...chartOptions,
     plugins: {
+      tooltip: { enabled: false },
       legend: {
         ...chartOptions.plugins.legend,
         labels: {
@@ -335,11 +293,6 @@ const probabilities = computed<ChartConfiguration>(() => ({
   },
   options: chartOptions,
 }))
-function inspect(name: string) {
-  selectedField.value = name
-  visibleDistribution.value = { reference: true, current: true }
-  showField.value = true
-}
 </script>
 <template>
   <div class="stack">
@@ -492,63 +445,14 @@ function inspect(name: string) {
         />
       </div>
     </section>
-    <section class="panel">
-      <header class="panel-head">
-        <div>
-          <h2>字段漂移排行</h2>
-          <p>PSI 与统计检验独立判定；点击字段查看分布。</p>
-        </div>
-        <span class="tag amber">{{ changed }} 个字段需关注</span>
-      </header>
-      <div class="table-scroll">
-        <table>
-          <thead>
-            <tr>
-              <th>字段</th>
-              <th>PSI</th>
-              <th>辅助检验</th>
-              <th class="num">p 值</th>
-              <th v-if="comparing" class="num">基准缺失率</th>
-              <th class="num">{{ comparing ? '待检测缺失率' : '缺失率' }}</th>
-              <th>风险</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr
-              v-for="f in current.fields.slice(0, compact ? 5 : undefined)"
-              :key="f.name"
-              class="click-row"
-              @click="inspect(f.name)"
-            >
-              <td>
-                <button class="link-button" @click.stop="inspect(f.name)">{{ f.name }}</button>
-              </td>
-              <td>
-                <div class="table-bar" :class="f.risk">
-                  <small class="mono">{{ number(f.psi) }}</small>
-                  <span aria-hidden="true">
-                    <i :style="{ width: Math.min(100, (f.psi / rule.critical) * 100) + '%' }"></i>
-                  </span>
-                </div>
-              </td>
-              <td>{{ f.method === 'ks' ? 'KS' : 'Chi-square' }}</td>
-              <td class="num mono">
-                {{ f.pvalue === null ? '—' : f.pvalue < 0.001 ? '< 0.001' : number(f.pvalue) }}
-              </td>
-              <td v-if="comparing" class="num">{{ percent(f.referenceMissing) }}</td>
-              <td class="num">{{ percent(f.missing) }}</td>
-              <td>
-                <span class="tag" :class="f.risk">
-                  {{ { stable: '稳定', warning: '关注', critical: '严重' }[f.risk] }}
-                </span>
-              </td>
-              <td><Icon name="right" :size="12" /></td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
+    <FieldDriftReport
+      :key="experiment.id + ':' + current.id"
+      :fields="current.fields"
+      :rules="rule"
+      :comparing="comparing"
+      :compact="compact"
+      :pvalue-correction="result.pvalueCorrection"
+    />
     <section v-if="!comparing" class="panel">
       <header class="panel-head">
         <div>
@@ -774,7 +678,7 @@ function inspect(name: string) {
             <span class="tag gray">真实标签 + 概率输出</span>
           </header>
           <div v-if="metrics?.roc" class="panel-body">
-            <Chart :config="roc" label="基准与场景 ROC 曲线" :height="240" />
+            <Chart :config="roc" label="基准与场景 ROC 曲线" :height="240" curve-hover />
           </div>
           <div v-else class="empty-state">
             <Icon name="chart" :size="25" />
@@ -799,56 +703,5 @@ function inspect(name: string) {
         <span>{{ result.assumption }}</span>
       </div>
     </template>
-    <Modal
-      v-if="showField && field"
-      :title="field.name + ' · 分布对照'"
-      wide
-      @close="showField = false"
-    >
-      <div class="grid four mb-20 field-distribution-stats">
-        <div class="report-stat" :class="field.risk">
-          <strong>{{ number(field.psi) }}</strong>
-          <small>PSI</small>
-        </div>
-        <div class="report-stat">
-          <strong>{{ number(field.statistic) }}</strong>
-          <small>{{ field.method === 'ks' ? 'KS 统计量' : 'χ² 统计量' }}</small>
-        </div>
-        <div class="report-stat">
-          <strong>
-            {{ field.pvalue !== null && field.pvalue < 0.001 ? '< 0.001' : number(field.pvalue) }}
-          </strong>
-          <small>p-value</small>
-        </div>
-        <div class="report-stat">
-          <strong>{{ percent(field.missing) }}</strong>
-          <small>{{ comparing ? '待检测缺失率' : '场景缺失率' }}</small>
-        </div>
-      </div>
-      <div class="distribution-legend" role="group" aria-label="选择要显示的分布">
-        <button
-          v-for="series in distributionSeries"
-          :key="series.key"
-          type="button"
-          class="btn sm"
-          :aria-pressed="visibleDistribution[series.key]"
-          aria-controls="field-distribution-chart"
-          @click="visibleDistribution[series.key] = !visibleDistribution[series.key]"
-        >
-          <span class="distribution-swatch" :style="{ backgroundColor: series.color }"></span>
-          {{ series.label }}
-          <Icon :name="visibleDistribution[series.key] ? 'eye' : 'eye-off'" :size="13" />
-        </button>
-      </div>
-      <Chart
-        id="field-distribution-chart"
-        :config="distChart"
-        :label="field.name + (comparing ? '基准和待检测分布柱状图' : '基准和场景分布柱状图')"
-        :height="300"
-      />
-      <p class="small muted mt-16">
-        纵轴为样本占比；数值字段采用基准数据的分位数分箱，两端包含超出基准范围的样本。
-      </p>
-    </Modal>
   </div>
 </template>

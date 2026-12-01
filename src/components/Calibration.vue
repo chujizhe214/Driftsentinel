@@ -9,11 +9,22 @@ import Icon from './Icon.vue'
 import Chart from './Chart.vue'
 const props = defineProps<{ experiment: Experiment }>()
 const family = ref('psi')
+const hasPvalueCorrection = computed(
+  () => props.experiment.result?.pvalueCorrection === 'benjamini-hochberg',
+)
 const familyLabels: Record<string, string> = {
   psi: 'PSI',
   pvalue: 'KS / 卡方 p 值',
   missing: '缺失率',
 }
+const currentFamilyLabel = computed(() =>
+  family.value === 'pvalue'
+    ? hasPvalueCorrection.value
+      ? 'BH 校正后 KS / 卡方 p 值'
+      : 'KS / 卡方原始 p 值'
+    : familyLabels[family.value],
+)
+const pvaluePrefix = computed(() => (hasPvalueCorrection.value ? 'BH 校正后 p < ' : '原始 p < '))
 const cal = computed(() => props.experiment.result!.calibration)
 const current = computed(() => cal.value.families[family.value])
 const busy = ref(false)
@@ -150,13 +161,15 @@ async function apply() {
       <section class="panel">
         <header class="panel-head">
           <h2>推荐阈值</h2>
-          <span class="tag green">{{ familyLabels[family] }}</span>
+          <span class="tag green">{{ currentFamilyLabel }}</span>
         </header>
         <div class="panel-body">
           <template v-if="current.best">
             <div class="recommendation">
               <span>当前实验集上的推荐</span>
-              <strong>{{ family === 'pvalue' ? 'p < ' : '≥ ' }}{{ current.best.threshold }}</strong>
+              <strong>
+                {{ family === 'pvalue' ? pvaluePrefix : '≥ ' }}{{ current.best.threshold }}
+              </strong>
               <p>优先取得检测 F1 较高的阈值，再比较误报率。</p>
             </div>
             <div class="grid three mt-16">
@@ -218,7 +231,7 @@ async function apply() {
                 :class="{ 'selected-row': r.threshold === current.best?.threshold }"
               >
                 <td class="mono">
-                  {{ family === 'pvalue' ? 'p < ' : '≥ '
+                  {{ family === 'pvalue' ? pvaluePrefix : '≥ '
                   }}{{ number(r.threshold, family === 'pvalue' ? 3 : 2) }}
                 </td>
                 <td class="num">{{ r.tp }}</td>
@@ -248,8 +261,9 @@ async function apply() {
     <div class="info-strip blue">
       <Icon name="info" />
       <span>
-        样本量会影响 KS / 卡方检验的敏感度；这里展示每次实验中所有字段的最小 p
-        值，未做多重检验校正。当前版本不测量时间窗口的检测延迟。
+        样本量会影响 KS / 卡方检验的敏感度；p 值校准按实验场景中最小的原始检验 p 值扫描阈值。
+        字段告警另按单次检测中的全部字段做 Benjamini–Hochberg
+        校正。当前版本不测量时间窗口的检测延迟。
       </span>
     </div>
   </div>

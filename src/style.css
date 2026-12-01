@@ -1329,7 +1329,6 @@ td strong {
   display: block;
   height: 100%;
   background: var(--primary);
-  transition: width 0.4s;
 }
 .progress-message {
   font-size: 9px;
@@ -1547,49 +1546,62 @@ td strong {
 .history-toolbar .search-field input::placeholder {
   font-size: 14px;
 }
-.dataset-card {
-  padding: 20px;
+.catalog-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 275px), 1fr));
+  gap: 14px;
+}
+.catalog-card {
+  min-width: 0;
+  padding: 15px;
   position: relative;
   transition: 0.15s;
   border: 1px solid var(--line);
   background: var(--surface);
   border-radius: 8px;
-  cursor: pointer;
 }
-.dataset-card:hover {
+.catalog-card:hover {
   border-color: var(--quiet);
 }
-.dataset-card.active {
+.catalog-card.active {
   border-color: var(--quiet);
   box-shadow: inset 0 0 0 1px var(--control-line);
 }
-.dataset-card h3 {
-  margin-top: 16px;
+.catalog-card-status {
+  gap: 5px;
+}
+.catalog-card h3 {
+  margin-top: 11px;
   color: var(--ink);
   font-size: 13px;
   font-weight: 550;
+  overflow-wrap: anywhere;
 }
-.dataset-card p {
-  font-size: 10px;
+.catalog-card p {
+  font-size: 11px;
   color: var(--muted);
   margin-top: 4px;
+  overflow-wrap: anywhere;
 }
-.dataset-stats {
+.catalog-card-stats {
   display: flex;
-  gap: 25px;
+  gap: 18px;
   border-top: 1px solid var(--line);
-  padding-top: 15px;
-  margin-top: 16px;
+  padding-top: 10px;
+  margin-top: 12px;
 }
-.dataset-stats span {
-  font-size: 9px;
+.catalog-card-stats small {
+  font-size: 10px;
   color: var(--muted);
 }
-.dataset-stats strong {
+.catalog-card-stats strong {
   font-size: 17px;
   color: var(--text);
   display: block;
   font-weight: 500;
+}
+.catalog-card .card-actions {
+  margin-top: 11px;
+  padding-top: 10px;
 }
 .upload-zone {
   border: 1px dashed var(--control-line);
@@ -1627,29 +1639,6 @@ td strong {
   padding: 11px 13px;
   margin-top: 12px;
   white-space: pre-line;
-}
-.model-header {
-  display: flex;
-  gap: 13px;
-  align-items: center;
-}
-.model-symbol {
-  height: 44px;
-  width: 44px;
-  background: var(--raised);
-  color: var(--primary);
-  border-radius: 9px;
-  display: grid;
-  place-items: center;
-}
-.model-header h3 {
-  font-size: 14px;
-  font-weight: 550;
-  color: var(--ink);
-}
-.model-header p {
-  font-size: 10px;
-  color: var(--muted);
 }
 .card-actions {
   display: flex;
@@ -1773,6 +1762,11 @@ td strong {
   color: var(--red);
   border-color: var(--red-line);
 }
+.toast.success {
+  background: var(--green-soft);
+  color: var(--green);
+  border-color: var(--green);
+}
 .toast .icon-btn {
   color: inherit;
   opacity: 0.6;
@@ -1839,9 +1833,6 @@ td strong {
 }
 .report-stat small {
   color: var(--muted);
-}
-.field-distribution-stats .report-stat strong {
-  color: var(--risk-color, #f3ebdc);
 }
 .distribution-legend {
   display: flex;
@@ -2131,9 +2122,6 @@ td strong {
   .header-actions .btn {
     font-size: 10px;
   }
-  .dataset-stats {
-    gap: 20px;
-  }
   .info-strip {
     line-height: 1.9;
   }
@@ -2231,12 +2219,8 @@ td {
 .helper-note {
   font-size: 11px;
 }
-.model-header p,
 .adapter-steps {
   font-size: 12px;
-}
-.model-header h3 {
-  font-size: 15px;
 }
 .empty-state p {
   font-size: 12px;
@@ -2258,12 +2242,6 @@ td {
 }
 .table-bar small {
   font-size: 11px;
-}
-.dataset-card p {
-  font-size: 11px;
-}
-.dataset-stats span {
-  font-size: 10px;
 }
 .settings-row p {
   font-size: 12px;

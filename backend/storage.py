@@ -70,3 +70,10 @@ def all_items(table):
 def delete(table, item_id):
     with connection() as db:
         db.execute(f'DELETE FROM {table} WHERE id=?', (item_id,))
+
+
+def update_model(document):
+    with connection() as db:
+        updated = db.execute('UPDATE models SET document=? WHERE id=?',
+                             (json.dumps(document, ensure_ascii=False, allow_nan=False), document['id']))
+        return updated.rowcount == 1

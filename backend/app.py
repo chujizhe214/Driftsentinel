@@ -1,18 +1,21 @@
 import asyncio
 import json
 import logging
+import shutil
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 import pandas as pd
 import yaml
-from fastapi import FastAPI, HTTPException, UploadFile, File, Request
+from fastapi import FastAPI, HTTPException, UploadFile, File, Form, Request
 from fastapi.responses import FileResponse, Response, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from . import storage as db
 from .analytics import read_csv, profile, load_predictor, evaluate, run_experiment, run_comparison, comparison_frames
-from .schemas import RunRequest, AdapterRequest, DatasetRole, DatasetUpdate, Rules
+from pydantic import ValidationError
+from .model_runtime import ModelRuntime
+from .schemas import RunRequest, AdapterRequest, DatasetRole, DatasetUpdate, ModelRegistration, Rules
 
 executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='experiment')
 cancellations: dict[str, threading.Event] = {}
@@ -140,17 +143,60 @@ def models():
 
 @app.post('/api/models')
 def create_adapter(payload: AdapterRequest):
-    if not payload.consent:
-        raise HTTPException(422,'请确认此适配器为你信任的本地 Python 文件')
+    check_model_registration(payload)
     path=Path(payload.path).expanduser().resolve()
     if not path.is_file() or path.suffix.lower()!='.py':
         raise HTTPException(422,'适配器路径必须指向当前运行机器上的 .py 文件')
+    return db.put('models', model_record(payload, db.uid('model'), path, 'adapter', 'Python adapter'))
+
+
+def check_model_registration(payload):
+    if not payload.consent:
+        raise HTTPException(422, '请确认信任此模型文件或适配器，允许工作台在本机加载并执行。')
     if payload.positive_class == payload.negative_class:
         raise HTTPException(422,'正类与负类不能相同')
-    item={'id':db.uid('model'),'name':payload.name,'version':payload.version,'path':str(path),'kind':'adapter',
-          'algorithm':'Python adapter','positiveClass':payload.positive_class,'negativeClass':payload.negative_class,
-          'status':'unvalidated','hasProba':None,'features':[],'createdAt':db.now()}
-    return db.put('models',item)
+
+
+def model_record(payload, key, path, kind, algorithm):
+    return {'id':key,'name':payload.name,'version':payload.version,'path':str(path),'kind':kind,
+            'algorithm':algorithm,'positiveClass':payload.positive_class,'negativeClass':payload.negative_class,
+            'status':'unvalidated','hasProba':None,'features':[],'createdAt':db.now()}
+
+
+@app.post('/api/models/joblib')
+def import_joblib(file: UploadFile = File(...), metadata: str = Form(...)):
+    try:
+        payload = ModelRegistration.model_validate_json(metadata)
+    except ValidationError as error:
+        raise HTTPException(422, '请检查模型名称、版本及正负类设置。') from error
+    check_model_registration(payload)
+    if not file.filename or not file.filename.lower().endswith('.joblib'):
+        raise HTTPException(422, '请选择 .joblib 模型文件。')
+    if not file.size or file.size > 128 * 1024 * 1024:
+        raise HTTPException(422, '请选择非空且不超过 128 MB 的模型文件。')
+    key = db.uid('model')
+    path = db.DATA_DIR / 'model-files' / f'{key}.joblib'
+    path.parent.mkdir(parents=True, exist_ok=True)
+    target = path.open('xb')
+    try:
+        with target:
+            shutil.copyfileobj(file.file, target)
+        item = model_record(payload, key, path, 'joblib', 'scikit-learn')
+        item['filename'] = file.filename
+        return db.put('models', item)
+    except Exception:
+        path.unlink(missing_ok=True)
+        raise
+
+
+@contextmanager
+def prediction_session(model, progress=lambda *_: None, cancelled=lambda: False):
+    if model is None or model['kind'] == 'builtin':
+        yield (load_predictor(model) if model else None), None
+        return
+    with ModelRuntime(model, progress, cancelled) as runtime:
+        runtime.start()
+        yield runtime.predict, runtime
 
 
 @app.post('/api/models/{key}/validate')
@@ -159,15 +205,20 @@ def validate_adapter(key: str, payload: dict):
     dataset=require('datasets',str(payload.get('dataset_id','')))
     frame=dataframe(dataset).head(50)
     try:
-        predictor=load_predictor(item)
-        result=evaluate(frame,dataset['label'],item,predictor)
-        item.update(status='ready',hasProba=result['probability'] is not None,lastValidation={'rows':len(frame),'at':db.now(),'ok':True})
-        db.put('models',item)
-        return item
+        with prediction_session(item) as (predictor, runtime):
+            result=evaluate(frame,dataset['label'],item,predictor)
+            item.update(status='ready',hasProba=result['probability'] is not None,
+                        lastValidation={'rows':len(frame),'at':db.now(),'ok':True})
+            if runtime:
+                item['runtime'] = {'sklearnVersion': runtime.version, 'isolated': runtime.isolated}
     except Exception as exc:
-        item.update(status='error',lastValidation={'ok':False,'error':str(exc),'at':db.now()})
-        db.put('models',item)
+        item.pop('runtime', None)
+        item.update(status='error',hasProba=None,lastValidation={'ok':False,'error':str(exc),'at':db.now()})
+        db.update_model(item)
         raise HTTPException(422,f'模型输出校验失败：{exc}') from exc
+    if not db.update_model(item):
+        raise HTTPException(404, '模型登记已移除。')
+    return item
 
 
 @app.delete('/api/models/{key}')
@@ -176,6 +227,8 @@ def delete_model(key: str):
     if item['kind']=='builtin':
         raise HTTPException(409,'内置示例模型不能删除')
     db.delete('models',key)
+    if item['kind'] == 'joblib':
+        (db.DATA_DIR / 'model-files' / f'{key}.joblib').unlink(missing_ok=True)
     return {'ok':True}
 
 
@@ -187,14 +240,22 @@ def execute(key, dataset, model, payload, event, current_dataset=None):
             db.put('experiments',item)
     try:
         item=require('experiments',key)
-        item.update(status='running',startedAt=db.now())
+        item.update(status='running',startedAt=db.now(),progress=2,message='正在读取实验数据')
         db.put('experiments',item)
-        if current_dataset:
-            result=run_comparison(dataframe(dataset),dataframe(current_dataset),model,payload,update,event.is_set)
-        else:
-            result=run_experiment(dataframe(dataset),model,payload,update,event.is_set)
+        reference = dataframe(dataset)
+        current = dataframe(current_dataset) if current_dataset else None
         if event.is_set():
             raise InterruptedError('实验已取消')
+        if model:
+            update(4, '正在加载模型并检查运行环境')
+        with prediction_session(model, update, event.is_set) as (predictor, _):
+            if current is not None:
+                result=run_comparison(reference,current,model,payload,update,event.is_set,predictor=predictor)
+            else:
+                result=run_experiment(reference,model,payload,update,event.is_set,predictor=predictor)
+        if event.is_set():
+            raise InterruptedError('实验已取消')
+        update(98, '正在保存实验结果')
         item=require('experiments',key)
         item.update(status='completed',progress=100,message='实验已完成',result=result,finishedAt=db.now())
         db.put('experiments',item)
@@ -298,7 +359,8 @@ def build_config(item, rules):
             'task_type':'binary_classification' if item['request']['model_id'] else 'data_drift',
             'mode':'compare' if compare else 'stress','experiment_id':item['id'],'generated_at':db.now(),
             'reference':{'dataset':item['datasetName'],'dataset_id':item['request']['dataset_id'],'rows':result['rows'],'label_column':item['request']['label']},
-            'features':features,'global_rules':{'missing_rate_alert':rules['missing'],'prediction_rate_change':rules['prediction_change'],'f1_drop':rules['impact']},
+            'features':features,'global_rules':{'missing_rate_alert':rules['missing'],'prediction_rate_change':rules['prediction_change'],'f1_drop':rules['impact'],
+                                                'pvalue_correction':item['result'].get('pvalueCorrection', 'none')},
             'monitor_window':rules['window'],'minimum_samples':rules['min_samples'],
             'calibration_scope':'实际对比使用已有规则，不根据单次结果自动推荐阈值。' if compare else '仅适用于当前基准数据、模型与受控压力场景，更换后需重新校准。'}
     if compare:
