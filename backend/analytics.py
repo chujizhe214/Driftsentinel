@@ -13,7 +13,7 @@ def clean(value):
     return json.loads(json.dumps(value, default=lambda x: x.item() if isinstance(x, np.generic) else str(x), allow_nan=False))
 
 
-def read_csv(content: bytes) -> pd.DataFrame:
+def read_csv(content: bytes, *, as_text=False, keep_source=False) -> pd.DataFrame:
     from io import StringIO
     if not content or len(content) > 30 * 1024 * 1024:
         raise ValueError('请选择非空 CSV，文件最大为 30 MB。')
@@ -42,7 +42,14 @@ def read_csv(content: bytes) -> pd.DataFrame:
             raise ValueError('CSV 行的列数与表头不一致，请检查引号和分隔符。')
         if not 30 <= len(records)-1 <= 50000:
             raise ValueError('第一版支持 30–50,000 行数据。')
-        frame = pd.read_csv(StringIO(text), sep=dialect.delimiter, skip_blank_lines=True)
+        if as_text:
+            return pd.DataFrame(records[1:], columns=headers)
+        frame = pd.read_csv(StringIO(text), dialect=dialect, skip_blank_lines=True)
+        if len(frame) != len(records) - 1:
+            normalized = StringIO()
+            csv.writer(normalized).writerows(records)
+            normalized.seek(0)
+            frame = pd.read_csv(normalized)
         frame.columns = headers
         for col in headers:
             if frame[col].dtype == 'object':
@@ -52,6 +59,8 @@ def read_csv(content: bytes) -> pd.DataFrame:
                     frame[col] = numeric
             if pd.api.types.is_numeric_dtype(frame[col]):
                 frame[col] = frame[col].replace([np.inf, -np.inf], np.nan)
+        if keep_source:
+            frame.attrs['csv_source'] = content
         return frame
     except (csv.Error, pd.errors.ParserError) as exc:
         raise ValueError('CSV 格式有误，请检查分隔符与引号。') from exc
@@ -129,11 +138,15 @@ def distribution(reference, current, typ):
         if len(a):
             edges = np.unique(np.quantile(a, np.linspace(0, 1, 11)))
             if len(edges) < 2:
-                v = float(a.iloc[0]); edges = np.array([v-.5, v+.5])
-            labels = [f'{edges[i]:.3g}–{edges[i+1]:.3g}' for i in range(len(edges)-1)]
-            edges[0], edges[-1] = -np.inf, np.inf
-            ca = np.histogram(a, edges)[0].tolist()
-            cb = np.histogram(b, edges)[0].tolist()
+                value = edges[0]
+                labels = [f'< {value:.3g}', f'= {value:.3g}', f'> {value:.3g}']
+                ca = [0, len(a), 0]
+                cb = [int((b < value).sum()), int((b == value).sum()), int((b > value).sum())]
+            else:
+                labels = [f'{edges[i]:.3g}–{edges[i+1]:.3g}' for i in range(len(edges)-1)]
+                edges[0], edges[-1] = -np.inf, np.inf
+                ca = np.histogram(a, edges)[0].tolist()
+                cb = np.histogram(b, edges)[0].tolist()
         else:
             labels, ca, cb = [], [], []
     else:
@@ -167,7 +180,34 @@ def benjamini_hochberg(pvalues):
     return adjusted
 
 
-def detect(reference, current, label, rules, *, on_field=None):
+def threshold_hit(family, value, threshold):
+    if family == 'pvalue':
+        return value is not None and value < threshold
+    if family == 'missing':
+        return value > threshold
+    return value >= threshold
+
+
+def field_missing_thresholds(rules, request):
+    return {entry['field']: entry['threshold'] for entry in rules.get('field_missing', [])
+            if entry['dataset_id'] == request.get('dataset_id') and entry['model_id'] == request.get('model_id')}
+
+
+def psi_performance_rule(rules, request):
+    return next((entry for entry in rules.get('psi_performance', [])
+                 if entry['dataset_id'] == request.get('dataset_id') and entry['model_id'] == request.get('model_id')), None)
+
+
+def psi_performance_result(rule, values):
+    if rule is None or rule['field'] not in values:
+        return None
+    value = values[rule['field']]
+    return {'field': rule['field'], 'threshold': rule['threshold'], 'psi': value,
+            'triggered': threshold_hit('psi', value, rule['threshold'])}
+
+
+def detect(reference, current, label, rules, *, on_field=None, missing_thresholds=None):
+    missing_thresholds = missing_thresholds or {}
     fields = []
     for name in reference:
         if name == label:
@@ -177,9 +217,11 @@ def detect(reference, current, label, rules, *, on_field=None):
         dist = distribution(a, b, typ)
         statistic, pvalue = None, None
         method = 'ks' if typ == 'numeric' else 'chi_square'
-        if typ == 'numeric' and a.notna().any() and b.notna().any():
-            res = ks_2samp(a.dropna().astype(float), b.dropna().astype(float), method='asymp')
-            statistic, pvalue = float(res.statistic), float(res.pvalue)
+        if typ == 'numeric':
+            numeric_a, numeric_b = a.dropna(), b.dropna()
+            if min(len(numeric_a), len(numeric_b)) >= 2:
+                res = ks_2samp(numeric_a.astype(float), numeric_b.astype(float), method='asymp')
+                statistic, pvalue = float(res.statistic), float(res.pvalue)
         elif typ == 'categorical':
             cats = pd.Index(pd.concat([a.fillna('∅').astype(str), b.fillna('∅').astype(str)]).unique())
             counts = np.array([[int((x.fillna('∅').astype(str) == c).sum()) for c in cats] for x in (a,b)])
@@ -187,8 +229,10 @@ def detect(reference, current, label, rules, *, on_field=None):
                 statistic, pvalue, _, _ = chi2_contingency(counts, correction=False)
                 statistic, pvalue = float(statistic), float(pvalue)
         missing = float(b.isna().mean())
+        missing_threshold = missing_thresholds.get(name, rules['missing'])
         fields.append({'name': name, 'type': typ, 'psi': dist['psi'], 'method': method,
                        'statistic': statistic, 'pvalue': pvalue, 'missing': missing,
+                       'missingThreshold': missing_threshold,
                        'referenceMissing': float(a.isna().mean()), 'risk': 'stable',
                        'distribution': dist})
         if on_field:
@@ -199,12 +243,12 @@ def detect(reference, current, label, rules, *, on_field=None):
         field['adjustedPvalue'] = adjusted_pvalue
         field['risk'] = (
             'critical'
-            if field['psi'] >= rules['critical']
+            if threshold_hit('psi', field['psi'], rules['critical'])
             else 'warning'
             if (
-                field['psi'] >= rules['warning']
-                or field['missing'] > rules['missing']
-                or adjusted_pvalue is not None and adjusted_pvalue < rules['pvalue']
+                threshold_hit('psi', field['psi'], rules['warning'])
+                or threshold_hit('missing', field['missing'], field['missingThreshold'])
+                or threshold_hit('pvalue', adjusted_pvalue, rules['pvalue'])
             )
             else 'stable'
         )
@@ -250,14 +294,18 @@ def validate_output(classes, proba, n, model):
     return (values == str(model['positiveClass'])).astype(int).to_numpy(), proba
 
 
-def evaluate(frame, label, model, predictor):
+def evaluate(frame, label, model, predictor, *, f1_only=False):
     if not predictor:
         return None
     classes, proba = predictor(frame.drop(columns=[label], errors='ignore'))
-    pred, proba = validate_output(classes, proba, len(frame), model)
+    return evaluate_predictions(frame, label, model, classes, proba, f1_only=f1_only)
+
+
+def evaluate_predictions(frame, label, model, classes, proba, *, f1_only=False):
+    pred, proba = validate_output(np.asarray(classes), proba, len(frame), model)
     result = {'positiveRate': float(pred.mean()), 'probability': None, 'metrics': None,
               'reason': '未选择有效的二分类真实标签，仅分析预测分布。'}
-    if proba is not None:
+    if proba is not None and not f1_only:
         counts, _ = np.histogram(proba, bins=np.linspace(0,1,11))
         result['probability'] = (counts/len(proba)).tolist()
     if label and label in frame:
@@ -266,8 +314,11 @@ def evaluate(frame, label, model, predictor):
         allowed = {str(model['positiveClass']), str(model['negativeClass'])}
         if values.notna().all() and set(mapped.unique()).issubset(allowed) and len(mapped.unique()) == 2:
             y = (mapped == str(model['positiveClass'])).astype(int).to_numpy()
+            f1 = float(f1_score(y, pred, zero_division=0))
+            if f1_only:
+                return {'metrics': {'f1': f1}}
             metrics = {'accuracy': float(accuracy_score(y,pred)), 'precision': float(precision_score(y,pred,zero_division=0)),
-                       'recall': float(recall_score(y,pred,zero_division=0)), 'f1': float(f1_score(y,pred,zero_division=0)),
+                       'recall': float(recall_score(y,pred,zero_division=0)), 'f1': f1,
                        'auc': float(roc_auc_score(y,proba)) if proba is not None else None,
                        'confusion': confusion_matrix(y,pred,labels=[0,1]).tolist(), 'roc': None}
             if proba is not None:
@@ -278,47 +329,156 @@ def evaluate(frame, label, model, predictor):
     return result
 
 
-def calibration(results, baseline, rules):
-    if baseline is None or baseline['metrics'] is None:
-        return {'available': False, 'reason': '阈值校准需要有效真实标签和可用模型，以实际 F1 影响为参照。', 'families': {}}
-    families = {}
-    for family in ('psi', 'pvalue', 'missing'):
-        selected = [r for r in results if r['evaluation'] and r['evaluation']['metrics'] and (family == 'psi' or family == 'pvalue' and r['type'] != 'missing' or family == 'missing' and (r['type'] in ('missing','control') or r['type']=='combined' and any(s['type']=='missing' for s in r.get('steps',[]))))]
-        if not selected:
+CALIBRATION_THRESHOLDS = {
+    'psi': (.05, .1, .15, .2, .25, .3, .4, .5),
+    'pvalue': (.001, .005, .01, .025, .05, .1),
+    'missing': (.02, .05, .1, .15, .2, .3),
+}
+CALIBRATION_CRITERIA = {'minScenariosPerClass': 2, 'minRecall': .5, 'maxFalseAlarm': .25}
+
+
+def calibration_cases(results, baseline, rules, family, field=None):
+    cases = []
+    skipped = 0
+    for result in results:
+        typ = result['type']
+        if typ == 'control' or family == 'pvalue' and typ == 'missing':
             continue
-        thresholds = [0.05,.1,.15,.2,.25,.3,.4,.5] if family == 'psi' else [.001,.005,.01,.025,.05,.1] if family == 'pvalue' else [.02,.05,.1,.15,.2,.3]
-        rows = []
-        for threshold in thresholds:
-            tp=fp=fn=tn=0
-            for r in selected:
-                affected = baseline['metrics']['f1']-r['evaluation']['metrics']['f1'] >= rules['impact']
-                adjusted_pvalue = r.get('minAdjustedPvalue')
-                if adjusted_pvalue is None:
-                    adjusted_pvalue = r['minPvalue']
-                detected = r['maxPsi'] >= threshold if family == 'psi' else adjusted_pvalue is not None and adjusted_pvalue < threshold if family == 'pvalue' else r['maxMissing'] >= threshold
-                tp += int(detected and affected); fp += int(detected and not affected)
-                fn += int(not detected and affected); tn += int(not detected and not affected)
-            recall=tp/(tp+fn) if tp+fn else 0
-            precision=tp/(tp+fp) if tp+fp else 0
-            rows.append({'threshold':threshold,'tp':tp,'fp':fp,'fn':fn,'tn':tn,'recall':recall,'precision':precision,
-                         'falseAlarm':fp/(fp+tn) if fp+tn else 0,'missRate':fn/(tp+fn) if tp+fn else 0,
-                         'f1':2*precision*recall/(precision+recall) if precision+recall else 0})
-        has_impact=any(baseline['metrics']['f1']-r['evaluation']['metrics']['f1'] >= rules['impact'] for r in selected)
-        best = max(rows,key=lambda x:(x['f1'],-x['falseAlarm'],-x['threshold'])) if has_impact else None
-        families[family]={'rows':rows,'best':best,'count':len(selected),'reason':None if has_impact else '当前场景没有达到性能影响标准，无法给出有依据的推荐阈值。'}
-    return {'available':True,'families':families}
+        if family == 'missing' and typ not in ('missing', 'observed') and not any(step['type'] == 'missing' for step in result.get('steps', [])):
+            continue
+        if field is not None and family == 'missing' and typ != 'observed' and (typ != 'missing' or result['field'] != field):
+            continue
+        evaluation = result['evaluation']
+        if not evaluation or evaluation['metrics'] is None:
+            skipped += 1
+            continue
+        if family == 'psi' and field is not None:
+            value = result.get('fieldPsi', {}).get(field)
+        elif family == 'psi':
+            value = result['maxPsi']
+        elif family == 'pvalue':
+            # Older results may lack the adjusted field. An explicit null means no usable test.
+            value = result.get('minAdjustedPvalue', result.get('minPvalue'))
+        elif field is None:
+            value = result['maxMissing']
+        else:
+            missing = result.get('fieldMissing')
+            value = (missing.get(field) if missing is not None else
+                     next((entry['missing'] for entry in result.get('fields', []) if entry['name'] == field), None))
+        if field is not None and value is None:
+            skipped += 1
+            continue
+        drop = result['f1Drop'] if typ == 'observed' else baseline['metrics']['f1'] - evaluation['metrics']['f1']
+        affected = drop >= rules['impact']
+        cases.append((affected, value))
+    return cases, skipped
 
 
-def comparison_frames(reference, current, label, current_label):
+def calibration_score(cases, family, threshold):
+    tp = fp = fn = tn = 0
+    for affected, value in cases:
+        detected = threshold_hit(family, value, threshold)
+        tp += int(detected and affected)
+        fp += int(detected and not affected)
+        fn += int(not detected and affected)
+        tn += int(not detected and not affected)
+    return {'threshold': threshold, 'tp': tp, 'fp': fp, 'fn': fn, 'tn': tn,
+            'recall': tp / (tp + fn) if tp + fn else None,
+            'precision': tp / (tp + fp) if tp + fp else None,
+            'falseAlarm': fp / (fp + tn) if fp + tn else None,
+            'missRate': fn / (tp + fn) if tp + fn else None,
+            'f1': 2 * tp / (2 * tp + fp + fn) if tp + fp + fn else None}
+
+
+def calibration_issue(score, skipped, partition):
+    minimum = CALIBRATION_CRITERIA['minScenariosPerClass']
+    if skipped:
+        return f'{partition}有 {skipped} 个场景无法计算有效 F1，请检查场景、数据与模型。'
+    if min(score['tp'] + score['fn'], score['fp'] + score['tn']) < minimum:
+        return f'{partition}至少需要 {minimum} 个达到 F1 影响标准的场景和 {minimum} 个未达到标准的场景。可尝试增加不同字段或不同强度的场景。'
+    if score['recall'] < CALIBRATION_CRITERIA['minRecall'] or score['falseAlarm'] > CALIBRATION_CRITERIA['maxFalseAlarm']:
+        return f'{partition}未同时达到检出率和告警率门槛。'
+    return None
+
+
+def select_psi_performance(results, baseline, rules):
+    """Choose one field and cutoff using the selection partition only."""
+    fields = sorted({field for result in results for field in result.get('fieldPsi', {})})
+    selected = None
+    for field in fields:
+        cases, skipped = calibration_cases(results, baseline, rules, 'psi', field)
+        values = sorted({value for _, value in cases})
+        # Midpoints represent changes in the alert decision without placing the cutoff on an observation.
+        thresholds = [(a + b) / 2 for a, b in zip(values, values[1:])]
+        rows = [calibration_score(cases, 'psi', threshold) for threshold in thresholds]
+        for row in rows:
+            if calibration_issue(row, skipped, '选阈组') is not None:
+                continue
+            quality = (row['f1'], -row['falseAlarm'])
+            if selected is None or quality > selected[0]:
+                selected = (quality, {'field': field, 'rows': rows, 'count': len(cases),
+                                      'candidate': row, 'validation': None, 'best': None, 'reason': None})
+    return selected[1] if selected is not None else None
+
+
+def calibration(results, baseline, rules, *, select=False, unavailable=None):
+    if baseline is None or baseline['metrics'] is None:
+        return {'available': False, 'reason': '阈值校准需要有效真实标签和可用模型，以 F1 下降为参照。', 'families': {}}
+    fields = sorted({r['field'] for r in results if r['type'] == 'missing' and r.get('field')}
+                    | {field for r in results if r['type'] == 'observed' for field in r.get('fieldMissing', {})})
+    calibrated = {'available': True, 'families': {}, 'missingFields': {}}
+    groups = [(family, None) for family in CALIBRATION_THRESHOLDS] + [('missing', field) for field in fields]
+    for family, field in groups:
+        cases, skipped = calibration_cases(results, baseline, rules, family, field)
+        if not cases and not skipped:
+            continue
+        rows = [calibration_score(cases, family, threshold) for threshold in CALIBRATION_THRESHOLDS[family]]
+        candidate = None
+        reason = unavailable or '当前实验没有留出样本复测。'
+        if select:
+            valid_rows = [row for row in rows if calibration_issue(row, skipped, '选阈组') is None]
+            reason = calibration_issue(rows[0], skipped, '选阈组') if not valid_rows else None
+            if valid_rows:
+                # With equal quality, prefer the stricter alert cutoff.
+                direction = -1 if family == 'pvalue' else 1
+                candidate = max(valid_rows, key=lambda row: (row['f1'], -row['falseAlarm'], direction * row['threshold']))
+        reports = calibrated['families'] if field is None else calibrated['missingFields']
+        reports[family if field is None else field] = {
+            'rows': rows, 'best': None, 'candidate': candidate, 'validation': None,
+            'count': len(cases), 'reason': reason,
+        }
+    if select and calibrated['families'].get('psi', {}).get('candidate') is None:
+        calibrated['psiPerformance'] = select_psi_performance(results, baseline, rules)
+    return calibrated
+
+
+def validate_calibration(calibrated, results, baseline, rules):
+    groups = [(family, None, report) for family, report in calibrated['families'].items()]
+    groups += [('missing', field, report) for field, report in calibrated['missingFields'].items()]
+    performance = calibrated.get('psiPerformance')
+    if performance is not None:
+        groups.append(('psi', performance['field'], performance))
+    for family, field, report in groups:
+        candidate = report['candidate']
+        if candidate is None:
+            continue
+        cases, skipped = calibration_cases(results, baseline, rules, family, field)
+        validation = calibration_score(cases, family, candidate['threshold'])
+        reason = calibration_issue(validation, skipped, '复测组')
+        report.update(validation=validation, reason=reason, best=candidate if reason is None else None)
+
+
+def comparison_frames(reference, current, label, current_label, *, id_columns=(None, None)):
     """Align real datasets by feature name; never fill absent fields or discard rows."""
     if label and label not in reference:
         raise ValueError('基准数据中不存在所选真实标签列')
     if current_label and current_label not in current:
         raise ValueError('待检测数据中不存在所选真实标签列')
-    features = [name for name in reference if name != label]
+    reference_id, current_id = id_columns
+    features = [name for name in reference if name not in (label, reference_id)]
     if not features:
         raise ValueError('基准数据至少需要一个非标签字段')
-    missing = [name for name in features if name not in current or name == current_label]
+    missing = [name for name in features if name not in current or name in (current_label, current_id)]
     if missing:
         raise ValueError('待检测数据缺少基准特征字段：' + '、'.join(missing))
     aligned = current[features].copy()
@@ -328,14 +488,17 @@ def comparison_frames(reference, current, label, current_label):
             if (aligned[name].notna() & converted.isna()).any():
                 raise ValueError(f'待检测字段 {name} 应为数值，包含无法转换的内容，请检查 CSV')
             aligned[name] = converted
-    ignored = [name for name in current if name not in features and name != current_label and name != label]
+    ignored = [name for name in current if name not in features and name not in (current_label, label, current_id)]
     return reference[features].copy(), aligned, ignored
 
 
-def run_comparison(reference, current, model, request, progress, cancelled, *, predictor):
+def run_comparison(reference, current, model, request, progress, cancelled, *, predictor, imported=None):
     started = time.perf_counter()
     progress(10, '正在对齐基准与待检测字段')
-    ref_features, cur_features, ignored = comparison_frames(reference, current, request['label'], request['current_label'])
+    config = request.get('predictions')
+    id_columns = tuple(config[side]['data_id_column'] for side in ('reference', 'current')) if config else (None, None)
+    ref_features, cur_features, ignored = comparison_frames(
+        reference, current, request['label'], request['current_label'], id_columns=id_columns)
     if cancelled():
         raise InterruptedError('检测已取消')
     ref_eval = ref_features.copy()
@@ -346,7 +509,7 @@ def run_comparison(reference, current, model, request, progress, cancelled, *, p
         cur_eval[request['current_label']] = current[request['current_label']]
     if predictor:
         progress(20, '正在评估模型在基准数据上的表现')
-    baseline = evaluate(ref_eval, request['label'], model, predictor)
+    baseline = imported[0] if imported else evaluate(ref_eval, request['label'], model, predictor)
     if cancelled():
         raise InterruptedError('检测已取消')
     field_count = len(ref_features.columns)
@@ -362,10 +525,11 @@ def run_comparison(reference, current, model, request, progress, cancelled, *, p
             field_progress = value
             progress(value, f'正在检测字段漂移 · 已完成 {done}/{field_count} 个字段')
 
-    fields = detect(ref_features, cur_features, None, request['rules'], on_field=report_field)
+    fields = detect(ref_features, cur_features, None, request['rules'], on_field=report_field,
+                    missing_thresholds=field_missing_thresholds(request['rules'], request))
     if predictor:
         progress(75, '正在评估模型在待检测数据上的表现')
-    evaluation = evaluate(cur_eval, request['current_label'], model, predictor)
+    evaluation = imported[1] if imported else evaluate(cur_eval, request['current_label'], model, predictor)
     if cancelled():
         raise InterruptedError('检测已取消')
     delta = baseline['metrics']['f1'] - evaluation['metrics']['f1'] if baseline and baseline['metrics'] and evaluation and evaluation['metrics'] else None
@@ -382,23 +546,22 @@ def run_comparison(reference, current, model, request, progress, cancelled, *, p
                 'minAdjustedPvalue': min(adjusted_pvalues) if adjusted_pvalues else None,
                 'maxMissing': max(f['missing'] for f in fields),
                 'f1Drop': delta, 'impacted': delta >= request['rules']['impact'] if delta is not None else None}
+    scenario['psiPerformance'] = psi_performance_result(psi_performance_rule(request['rules'], request),
+                                                        {field['name']: field['psi'] for field in fields})
     progress(95, '正在汇总实际检测结果')
     return clean({'mode': 'compare', 'pvalueCorrection': 'benjamini-hochberg',
+                  'predictionSource': 'csv' if imported else 'model' if predictor else None,
                   'baseline': baseline, 'scenarios': [scenario],
                   'calibration': {'available': False, 'families': {}, 'reason': '单次实际数据对比不自动校准阈值。可使用已有监控规则，或在模拟压力测试中校准后应用。'},
                   'duration': round(time.perf_counter()-started, 3), 'rows': len(reference),
                   'currentRows': len(current), 'fields': len(fields), 'ignoredFields': ignored, 'warnings': warnings,
-                  'assumption': '固定基准与本次实际采集数据按同名字段对比，使用全部样本，不生成模拟场景。分布变化不等于模型性能下降；有模型和有效真实标签时才计算性能，两批数据的性能差异也不能单独证明由漂移导致。'})
+                  'assumption': ('固定基准与本次实际采集数据按同名字段对比，使用全部样本。'
+                                 + ('两批预测按各自业务 ID 对齐，有有效真实标签时计算性能。' if imported
+                                    else '有模型和有效真实标签时计算性能。')
+                                 + '两批数据的性能差异不能单独证明由漂移导致。')})
 
 
-def run_experiment(frame, model, request, progress, cancelled, *, predictor):
-    started = time.perf_counter()
-    progress(10, '正在准备基准样本')
-    if request['samples']:
-        frame=frame.sample(n=request['samples'], replace=request['samples']>len(frame), random_state=request['seed']).reset_index(drop=True)
-    if predictor:
-        progress(15, '正在评估模型在基准数据上的表现')
-    baseline=evaluate(frame,request['label'],model,predictor)
+def scenario_configs(request):
     configs=[{'id':'control','type':'control','field':'', 'strength':0,'name':'对照组 · 无变化'}]
     names={'mean_shift':'均值偏移','variance':'方差变化','categorical':'类别比例','missing':'缺失值','outlier':'极端值'}
     for item in request['scenarios']:
@@ -414,36 +577,150 @@ def run_experiment(frame, model, request, progress, cancelled, *, predictor):
         steps=[s for s in request['scenarios'] if s['enabled']]
         configs.append({'id':'combined','type':'combined','field':'多个字段','strength':100,
                         'name':f'组合压力 · {len(steps)} 项变换（1×）','steps':steps})
+    return configs
+
+
+def scenario_frame(frame, config, seed):
+    if config['type'] == 'control':
+        return frame.copy()
+    if config['type'] == 'combined':
+        current = frame
+        for index, step in enumerate(config['steps']):
+            step_seed = int(np.random.SeedSequence([seed, index]).generate_state(1)[0])
+            current = generate(current, step, step_seed)
+        return current
+    return generate(frame, config, seed)
+
+
+def scenario_signals(fields):
+    return {'maxPsi': max((f['psi'] for f in fields), default=0),
+            'minPvalue': min((f['pvalue'] for f in fields if f['pvalue'] is not None), default=None),
+            'minAdjustedPvalue': min((f['adjustedPvalue'] for f in fields if f['adjustedPvalue'] is not None), default=None),
+            'maxMissing': max((f['missing'] for f in fields), default=0)}
+
+
+def calibration_samples(frame, label, samples, min_samples, rng):
+    classes = class_values(frame[label])
+    if frame[label].isna().any() or classes.nunique() != 2:
+        return None
+    first_class = classes.to_numpy() == classes.iloc[0]
+    first = rng.permutation(np.flatnonzero(first_class))
+    second = rng.permutation(np.flatnonzero(~first_class))
+    # Equal-size subsets with near-original class proportions and both labels in each.
+    size = min(samples or len(frame), len(first) // 2 + len(second) // 2)
+    if size < min_samples or min(len(first), len(second)) < 2:
+        return None
+    first_size = int(np.clip(round(size * len(first) / len(frame)),
+                             max(1, size - len(second) // 2), min(size - 1, len(first) // 2)))
+    second_size = size - first_size
+    tuning = rng.permutation(np.concatenate([first[:first_size], second[:second_size]]))
+    validation = rng.permutation(np.concatenate([first[first_size:2 * first_size], second[second_size:2 * second_size]]))
+    return frame.iloc[tuning].reset_index(drop=True), frame.iloc[validation].reset_index(drop=True)
+
+
+def calibrate_experiment(source, configs, results, baseline, model, request, predictor, progress, cancelled):
+    rules = request['rules']
+    if not baseline or baseline['metrics'] is None:
+        return calibration(results, baseline, rules)
+    label = request['label']
+    seed_split, seed_tuning, seed_validation = np.random.SeedSequence(request['seed']).spawn(3)
+    folds = calibration_samples(source, label, request['samples'], rules['min_samples'], np.random.default_rng(seed_split))
+    screening = {**CALIBRATION_CRITERIA, 'tuningSamples': None, 'validationSamples': None}
+    if folds is None:
+        reason = f'无法从原始数据划出两组互不重叠的样本。每组需要至少 {rules["min_samples"]} 行且包含两类真实标签，请检查数据量和实验采样数。'
+        return {**calibration(results, baseline, rules, unavailable=reason), 'screening': screening}
+
+    # An unchanged control and repeated configurations provide no extra evidence.
+    pressure_configs = []
+    seen = set()
+    for config in configs:
+        if config['type'] == 'control':
+            continue
+        steps = config.get('steps', [config])
+        key = tuple((s['type'], s['field'], s['strength'], s.get('category') if s['type'] == 'categorical' else None) for s in steps)
+        if key not in seen:
+            seen.add(key)
+            pressure_configs.append(config)
+
+    def check_cancelled(*_):
+        if cancelled():
+            raise InterruptedError('实验已取消')
+
+    def measure(frame, seed, name, start):
+        check_cancelled()
+        progress(start, f'正在评估{name}的基准 F1')
+        base = evaluate(frame, label, model, predictor, f1_only=True)
+        if base['metrics'] is None:
+            raise ValueError(f'{name}缺少可用的基准 F1。')
+        scores = []
+        total = len(pressure_configs)
+        for i, config in enumerate(pressure_configs):
+            check_cancelled()
+            progress(start + 10 * i // total, f'正在校准阈值 · {name} {i + 1}/{total} · {config["name"]}')
+            try:
+                current = scenario_frame(frame, config, seed)
+            except ValueError:
+                scores.append({**config, 'evaluation': None})
+                continue
+            evaluation = evaluate(current, label, model, predictor, f1_only=True)
+            fields = detect(frame, current, label, rules, on_field=check_cancelled) if evaluation['metrics'] else []
+            scores.append({**config, 'evaluation': evaluation, **scenario_signals(fields),
+                           'fieldPsi': {field['name']: field['psi'] for field in fields},
+                           'fieldMissing': {field['name']: field['missing'] for field in fields}})
+        return scores, base
+
+    try:
+        tuning = measure(folds[0], int(seed_tuning.generate_state(1)[0]), '选阈组', 74)
+    except ValueError:
+        reason = '模型或数据无法在选阈组上完成评估。可检查特征、标签以及模型对压力场景的支持。'
+        return {**calibration(results, baseline, rules, unavailable=reason), 'screening': screening}
+    screening.update(tuningSamples=len(folds[0]), validationSamples=len(folds[1]))
+    calibrated = calibration(*tuning, rules, select=True)
+    reports = [*calibrated['families'].values(), *calibrated['missingFields'].values()]
+    if calibrated.get('psiPerformance') is not None:
+        reports.append(calibrated['psiPerformance'])
+    candidates = [report for report in reports if report['candidate'] is not None]
+    if candidates:
+        try:
+            validation = measure(folds[1], int(seed_validation.generate_state(1)[0]), '复测组', 84)
+        except ValueError:
+            for report in candidates:
+                report['reason'] = '模型或数据无法在复测组上完成评估。可检查特征、标签以及模型对压力场景的支持。'
+        else:
+            validate_calibration(calibrated, *validation, rules)
+    check_cancelled()
+    return {**calibrated, 'screening': screening}
+
+
+def run_experiment(frame, model, request, progress, cancelled, *, predictor):
+    started = time.perf_counter()
+    progress(10, '正在准备基准样本')
+    source = frame
+    if request['samples']:
+        frame=frame.sample(n=request['samples'], replace=request['samples']>len(frame), random_state=request['seed']).reset_index(drop=True)
+    if predictor:
+        progress(15, '正在评估模型在基准数据上的表现')
+    baseline=evaluate(frame,request['label'],model,predictor)
+    configs = scenario_configs(request)
+    missing_thresholds = field_missing_thresholds(request['rules'], request)
+    performance_rule = psi_performance_rule(request['rules'], request)
+    main_budget = 54 if baseline and baseline['metrics'] else 70
     results=[]
     for index, config in enumerate(configs):
         if cancelled():
             raise InterruptedError('实验已取消')
-        progress(20 + 70 * index // len(configs),
+        progress(20 + main_budget * index // len(configs),
                  f'已完成 {index}/{len(configs)} 个场景 · 正在分析 {config["name"]}')
-        if config['type']=='control':
-            current=frame.copy()
-        elif config['type']=='combined':
-            current=frame.copy()
-            for step_index, step in enumerate(config['steps']):
-                step_seed=int(np.random.SeedSequence([request['seed'],step_index]).generate_state(1)[0])
-                current=generate(current,step,step_seed)
-        else:
-            current=generate(frame, config, request['seed'])
-        fields=detect(frame,current,request['label'],request['rules'])
+        current = scenario_frame(frame, config, request['seed'])
+        fields=detect(frame,current,request['label'],request['rules'],missing_thresholds=missing_thresholds)
         evaluation=evaluate(current,request['label'],model,predictor)
-        pvalues=[f['pvalue'] for f in fields if f['pvalue'] is not None]
-        adjusted_pvalues=[f['adjustedPvalue'] for f in fields if f['adjustedPvalue'] is not None]
         delta=baseline['metrics']['f1']-evaluation['metrics']['f1'] if baseline and baseline['metrics'] and evaluation and evaluation['metrics'] else None
-        results.append({**config,'fields':fields,'evaluation':evaluation,'maxPsi':max((f['psi'] for f in fields),default=0),
-                        'minPvalue':min(pvalues) if pvalues else None,
-                        'minAdjustedPvalue':min(adjusted_pvalues) if adjusted_pvalues else None,
-                        'maxMissing':max((f['missing'] for f in fields),default=0),
+        results.append({**config,'fields':fields,'evaluation':evaluation,**scenario_signals(fields),
+                        'psiPerformance':psi_performance_result(performance_rule, {field['name']: field['psi'] for field in fields}),
                         'f1Drop':delta,'impacted':delta >= request['rules']['impact'] if delta is not None else None})
     if cancelled():
         raise InterruptedError('实验已取消')
-    finished_scenarios = f'已完成 {len(configs)}/{len(configs)} 个场景'
-    progress(90, finished_scenarios + (' · 正在校准阈值' if baseline and baseline['metrics'] else ''))
-    calibrated = calibration(results, baseline, request['rules'])
+    calibrated = calibrate_experiment(source, configs, results, baseline, model, request, predictor, progress, cancelled)
     progress(95, '正在汇总压力测试结果')
     return clean({'pvalueCorrection':'benjamini-hochberg',
                   'baseline':baseline,'scenarios':results,'calibration':calibrated,

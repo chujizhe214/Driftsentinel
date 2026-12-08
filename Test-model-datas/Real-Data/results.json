@@ -1,0 +1,847 @@
+{
+  "python": "3.12.4",
+  "sklearn": "1.9.1",
+  "rules": {
+    "warning": 0.2,
+    "critical": 0.3,
+    "pvalue": 0.05,
+    "missing": 0.1,
+    "prediction_change": 0.15,
+    "impact": 0.03,
+    "window": "1h",
+    "min_samples": 200
+  },
+  "nyc-flights-delay": {
+    "sourceRows": 336776,
+    "eligibleRows": 327346,
+    "trainRows": 160678,
+    "label": "arrived_15min_late",
+    "referencePeriod": "2013-07",
+    "validation": {
+      "rows": 50,
+      "at": "2026-12-02T02:00:52.687676+00:00",
+      "ok": true
+    },
+    "runtime": {
+      "sklearnVersion": "1.9.1",
+      "isolated": false
+    },
+    "comparisons": {
+      "2013-08": {
+        "rows": [
+          28293,
+          28756
+        ],
+        "f1": [
+          0.5325034578146611,
+          0.44269842858572717
+        ],
+        "auc": [
+          0.6923893056300822,
+          0.65785233012427
+        ],
+        "actualPositiveRate": [
+          0.3220584596896759,
+          0.2459660592571985
+        ],
+        "f1Drop": 0.08980502922893396,
+        "impacted": true,
+        "warnings": [],
+        "alerts": {
+          "psi": [],
+          "pvalue": [
+            "weekday"
+          ],
+          "missing": []
+        },
+        "topField": {
+          "name": "weekday",
+          "type": "categorical",
+          "psi": 0.04226621852106791,
+          "method": "chi_square",
+          "statistic": 600.1326465586992,
+          "pvalue": 2.1834876918079274e-126,
+          "missing": 0.0,
+          "referenceMissing": 0.0,
+          "risk": "warning",
+          "distribution": {
+            "labels": [
+              "Wednesday",
+              "Tuesday",
+              "Monday",
+              "Friday",
+              "Thursday",
+              "Sunday",
+              "Saturday",
+              "其他",
+              "缺失"
+            ],
+            "reference": [
+              0.16898172692892235,
+              0.1681688050047715,
+              0.16463436185628955,
+              0.13296575124589122,
+              0.12780546424910755,
+              0.12586152051744248,
+              0.11158237019757537,
+              0.0,
+              0.0
+            ],
+            "current": [
+              0.13471971066907776,
+              0.1342328557518431,
+              0.13732786201140632,
+              0.16817359855334538,
+              0.16594797607455836,
+              0.12689525664209209,
+              0.132702740297677,
+              0.0,
+              0.0
+            ],
+            "psi": 0.04226621852106791
+          },
+          "adjustedPvalue": 1.5284413842655492e-125
+        },
+        "duration": 1.179
+      },
+      "2013-09": {
+        "rows": [
+          28293,
+          27010
+        ],
+        "f1": [
+          0.5325034578146611,
+          0.30522191534459503
+        ],
+        "auc": [
+          0.6923893056300822,
+          0.6536484875648597
+        ],
+        "actualPositiveRate": [
+          0.3220584596896759,
+          0.1371714179933358
+        ],
+        "f1Drop": 0.2272815424700661,
+        "impacted": true,
+        "warnings": [],
+        "alerts": {
+          "psi": [],
+          "pvalue": [
+            "weekday",
+            "sched_arr_time_minutes",
+            "carrier",
+            "origin",
+            "sched_dep_time_minutes",
+            "distance",
+            "dest"
+          ],
+          "missing": []
+        },
+        "topField": {
+          "name": "weekday",
+          "type": "categorical",
+          "psi": 0.021738002936995283,
+          "method": "chi_square",
+          "statistic": 299.4656544849786,
+          "pvalue": 1.0647905245466251e-61,
+          "missing": 0.0,
+          "referenceMissing": 0.0,
+          "risk": "warning",
+          "distribution": {
+            "labels": [
+              "Monday",
+              "Tuesday",
+              "Wednesday",
+              "Sunday",
+              "Friday",
+              "Thursday",
+              "Saturday",
+              "其他",
+              "缺失"
+            ],
+            "reference": [
+              0.16463436185628955,
+              0.1681688050047715,
+              0.16898172692892235,
+              0.12586152051744248,
+              0.13296575124589122,
+              0.12780546424910755,
+              0.11158237019757537,
+              0.0,
+              0.0
+            ],
+            "current": [
+              0.17715660866345798,
+              0.14094779711218067,
+              0.14005923731951128,
+              0.15960755275823768,
+              0.14453905960755276,
+              0.1365420214735283,
+              0.10114772306553128,
+              0.0,
+              0.0
+            ],
+            "psi": 0.021738002936995283
+          },
+          "adjustedPvalue": 7.453533671826376e-61
+        },
+        "duration": 1.352
+      },
+      "2013-10": {
+        "rows": [
+          28293,
+          28618
+        ],
+        "f1": [
+          0.5325034578146611,
+          0.3626502655856863
+        ],
+        "auc": [
+          0.6923893056300822,
+          0.6647767063963221
+        ],
+        "actualPositiveRate": [
+          0.3220584596896759,
+          0.17562373331469705
+        ],
+        "f1Drop": 0.16985319222897483,
+        "impacted": true,
+        "warnings": [],
+        "alerts": {
+          "psi": [],
+          "pvalue": [
+            "weekday",
+            "sched_arr_time_minutes",
+            "carrier",
+            "origin",
+            "distance",
+            "sched_dep_time_minutes",
+            "dest"
+          ],
+          "missing": []
+        },
+        "topField": {
+          "name": "weekday",
+          "type": "categorical",
+          "psi": 0.02035012001733282,
+          "method": "chi_square",
+          "statistic": 287.9938265938263,
+          "pvalue": 3.0524131718511184e-59,
+          "missing": 0.0,
+          "referenceMissing": 0.0,
+          "risk": "warning",
+          "distribution": {
+            "labels": [
+              "Wednesday",
+              "Tuesday",
+              "Monday",
+              "Thursday",
+              "Friday",
+              "Sunday",
+              "Saturday",
+              "其他",
+              "缺失"
+            ],
+            "reference": [
+              0.16898172692892235,
+              0.1681688050047715,
+              0.16463436185628955,
+              0.12780546424910755,
+              0.13296575124589122,
+              0.12586152051744248,
+              0.11158237019757537,
+              0.0,
+              0.0
+            ],
+            "current": [
+              0.1694038716891467,
+              0.16741211824725696,
+              0.13540429100566076,
+              0.16968341603186807,
+              0.1362079809909847,
+              0.12691313159549933,
+              0.09497519043958348,
+              0.0,
+              0.0
+            ],
+            "psi": 0.02035012001733282
+          },
+          "adjustedPvalue": 2.136689220295783e-58
+        },
+        "duration": 1.26
+      },
+      "2013-11": {
+        "rows": [
+          28293,
+          26971
+        ],
+        "f1": [
+          0.5325034578146611,
+          0.34075907590759075
+        ],
+        "auc": [
+          0.6923893056300822,
+          0.6226912952737899
+        ],
+        "actualPositiveRate": [
+          0.3220584596896759,
+          0.18100923213822254
+        ],
+        "f1Drop": 0.19174438190707038,
+        "impacted": true,
+        "warnings": [],
+        "alerts": {
+          "psi": [],
+          "pvalue": [
+            "weekday",
+            "sched_arr_time_minutes",
+            "carrier",
+            "origin",
+            "distance",
+            "sched_dep_time_minutes",
+            "dest"
+          ],
+          "missing": []
+        },
+        "topField": {
+          "name": "weekday",
+          "type": "categorical",
+          "psi": 0.025069318016645005,
+          "method": "chi_square",
+          "statistic": 345.29277954699285,
+          "pvalue": 1.5810351481022988e-71,
+          "missing": 0.0,
+          "referenceMissing": 0.0,
+          "risk": "warning",
+          "distribution": {
+            "labels": [
+              "Wednesday",
+              "Tuesday",
+              "Monday",
+              "Friday",
+              "Thursday",
+              "Sunday",
+              "Saturday",
+              "其他",
+              "缺失"
+            ],
+            "reference": [
+              0.16898172692892235,
+              0.1681688050047715,
+              0.16463436185628955,
+              0.13296575124589122,
+              0.12780546424910755,
+              0.12586152051744248,
+              0.11158237019757537,
+              0.0,
+              0.0
+            ],
+            "current": [
+              0.1441548329687442,
+              0.14363575692410366,
+              0.14263468169515406,
+              0.1686255607875125,
+              0.13251269882466352,
+              0.13143746987505098,
+              0.13699899892477105,
+              0.0,
+              0.0
+            ],
+            "psi": 0.025069318016645005
+          },
+          "adjustedPvalue": 5.533623018358046e-71
+        },
+        "duration": 1.178
+      },
+      "2013-12": {
+        "rows": [
+          28293,
+          27020
+        ],
+        "f1": [
+          0.5325034578146611,
+          0.4651760228353949
+        ],
+        "auc": [
+          0.6923893056300822,
+          0.6059661573195397
+        ],
+        "actualPositiveRate": [
+          0.3220584596896759,
+          0.3354552183567728
+        ],
+        "f1Drop": 0.06732743497926624,
+        "impacted": true,
+        "warnings": [],
+        "alerts": {
+          "psi": [],
+          "pvalue": [
+            "weekday",
+            "sched_arr_time_minutes",
+            "distance",
+            "dest",
+            "carrier",
+            "origin",
+            "sched_dep_time_minutes"
+          ],
+          "missing": []
+        },
+        "topField": {
+          "name": "weekday",
+          "type": "categorical",
+          "psi": 0.022228367180797744,
+          "method": "chi_square",
+          "statistic": 305.8425504159452,
+          "pvalue": 4.5784624011553466e-63,
+          "missing": 0.0,
+          "referenceMissing": 0.0,
+          "risk": "warning",
+          "distribution": {
+            "labels": [
+              "Monday",
+              "Tuesday",
+              "Wednesday",
+              "Sunday",
+              "Friday",
+              "Thursday",
+              "Saturday",
+              "其他",
+              "缺失"
+            ],
+            "reference": [
+              0.16463436185628955,
+              0.1681688050047715,
+              0.16898172692892235,
+              0.12586152051744248,
+              0.13296575124589122,
+              0.12780546424910755,
+              0.11158237019757537,
+              0.0,
+              0.0
+            ],
+            "current": [
+              0.17638786084381938,
+              0.14988897113249444,
+              0.13156920799407845,
+              0.161139896373057,
+              0.14026646928201333,
+              0.13560325684678015,
+              0.10514433752775722,
+              0.0,
+              0.0
+            ],
+            "psi": 0.022228367180797744
+          },
+          "adjustedPvalue": 1.6024618404043713e-62
+        },
+        "duration": 1.404
+      }
+    },
+    "calibration": {
+      "available": true,
+      "families": {
+        "psi": {
+          "rows": [
+            {
+              "threshold": 0.05,
+              "tp": 2,
+              "fp": 13,
+              "fn": 0,
+              "tn": 1,
+              "recall": 1.0,
+              "precision": 0.13333333333333333,
+              "falseAlarm": 0.9285714285714286,
+              "missRate": 0.0,
+              "f1": 0.23529411764705882
+            },
+            {
+              "threshold": 0.1,
+              "tp": 2,
+              "fp": 12,
+              "fn": 0,
+              "tn": 2,
+              "recall": 1.0,
+              "precision": 0.14285714285714285,
+              "falseAlarm": 0.8571428571428571,
+              "missRate": 0.0,
+              "f1": 0.25
+            },
+            {
+              "threshold": 0.15,
+              "tp": 2,
+              "fp": 12,
+              "fn": 0,
+              "tn": 2,
+              "recall": 1.0,
+              "precision": 0.14285714285714285,
+              "falseAlarm": 0.8571428571428571,
+              "missRate": 0.0,
+              "f1": 0.25
+            },
+            {
+              "threshold": 0.2,
+              "tp": 2,
+              "fp": 12,
+              "fn": 0,
+              "tn": 2,
+              "recall": 1.0,
+              "precision": 0.14285714285714285,
+              "falseAlarm": 0.8571428571428571,
+              "missRate": 0.0,
+              "f1": 0.25
+            },
+            {
+              "threshold": 0.25,
+              "tp": 2,
+              "fp": 10,
+              "fn": 0,
+              "tn": 4,
+              "recall": 1.0,
+              "precision": 0.16666666666666666,
+              "falseAlarm": 0.7142857142857143,
+              "missRate": 0.0,
+              "f1": 0.2857142857142857
+            },
+            {
+              "threshold": 0.3,
+              "tp": 2,
+              "fp": 9,
+              "fn": 0,
+              "tn": 5,
+              "recall": 1.0,
+              "precision": 0.18181818181818182,
+              "falseAlarm": 0.6428571428571429,
+              "missRate": 0.0,
+              "f1": 0.3076923076923077
+            },
+            {
+              "threshold": 0.4,
+              "tp": 2,
+              "fp": 9,
+              "fn": 0,
+              "tn": 5,
+              "recall": 1.0,
+              "precision": 0.18181818181818182,
+              "falseAlarm": 0.6428571428571429,
+              "missRate": 0.0,
+              "f1": 0.3076923076923077
+            },
+            {
+              "threshold": 0.5,
+              "tp": 2,
+              "fp": 8,
+              "fn": 0,
+              "tn": 6,
+              "recall": 1.0,
+              "precision": 0.2,
+              "falseAlarm": 0.5714285714285714,
+              "missRate": 0.0,
+              "f1": 0.3333333333333333
+            }
+          ],
+          "best": null,
+          "candidate": null,
+          "validation": null,
+          "count": 16,
+          "reason": "选阈组未同时达到检出率和告警率门槛。"
+        },
+        "pvalue": {
+          "rows": [
+            {
+              "threshold": 0.001,
+              "tp": 0,
+              "fp": 9,
+              "fn": 0,
+              "tn": 1,
+              "recall": null,
+              "precision": 0.0,
+              "falseAlarm": 0.9,
+              "missRate": null,
+              "f1": 0.0
+            },
+            {
+              "threshold": 0.005,
+              "tp": 0,
+              "fp": 9,
+              "fn": 0,
+              "tn": 1,
+              "recall": null,
+              "precision": 0.0,
+              "falseAlarm": 0.9,
+              "missRate": null,
+              "f1": 0.0
+            },
+            {
+              "threshold": 0.01,
+              "tp": 0,
+              "fp": 9,
+              "fn": 0,
+              "tn": 1,
+              "recall": null,
+              "precision": 0.0,
+              "falseAlarm": 0.9,
+              "missRate": null,
+              "f1": 0.0
+            },
+            {
+              "threshold": 0.025,
+              "tp": 0,
+              "fp": 9,
+              "fn": 0,
+              "tn": 1,
+              "recall": null,
+              "precision": 0.0,
+              "falseAlarm": 0.9,
+              "missRate": null,
+              "f1": 0.0
+            },
+            {
+              "threshold": 0.05,
+              "tp": 0,
+              "fp": 9,
+              "fn": 0,
+              "tn": 1,
+              "recall": null,
+              "precision": 0.0,
+              "falseAlarm": 0.9,
+              "missRate": null,
+              "f1": 0.0
+            },
+            {
+              "threshold": 0.1,
+              "tp": 0,
+              "fp": 9,
+              "fn": 0,
+              "tn": 1,
+              "recall": null,
+              "precision": 0.0,
+              "falseAlarm": 0.9,
+              "missRate": null,
+              "f1": 0.0
+            }
+          ],
+          "best": null,
+          "candidate": null,
+          "validation": null,
+          "count": 10,
+          "reason": "选阈组至少需要 2 个达到 F1 影响标准的场景和 2 个未达到标准的场景。可尝试增加不同字段或不同强度的场景。"
+        },
+        "missing": {
+          "rows": [
+            {
+              "threshold": 0.02,
+              "tp": 2,
+              "fp": 5,
+              "fn": 0,
+              "tn": 0,
+              "recall": 1.0,
+              "precision": 0.2857142857142857,
+              "falseAlarm": 1.0,
+              "missRate": 0.0,
+              "f1": 0.4444444444444444
+            },
+            {
+              "threshold": 0.05,
+              "tp": 2,
+              "fp": 5,
+              "fn": 0,
+              "tn": 0,
+              "recall": 1.0,
+              "precision": 0.2857142857142857,
+              "falseAlarm": 1.0,
+              "missRate": 0.0,
+              "f1": 0.4444444444444444
+            },
+            {
+              "threshold": 0.1,
+              "tp": 2,
+              "fp": 4,
+              "fn": 0,
+              "tn": 1,
+              "recall": 1.0,
+              "precision": 0.3333333333333333,
+              "falseAlarm": 0.8,
+              "missRate": 0.0,
+              "f1": 0.5
+            },
+            {
+              "threshold": 0.15,
+              "tp": 2,
+              "fp": 3,
+              "fn": 0,
+              "tn": 2,
+              "recall": 1.0,
+              "precision": 0.4,
+              "falseAlarm": 0.6,
+              "missRate": 0.0,
+              "f1": 0.5714285714285714
+            },
+            {
+              "threshold": 0.2,
+              "tp": 2,
+              "fp": 2,
+              "fn": 0,
+              "tn": 3,
+              "recall": 1.0,
+              "precision": 0.5,
+              "falseAlarm": 0.4,
+              "missRate": 0.0,
+              "f1": 0.6666666666666666
+            },
+            {
+              "threshold": 0.3,
+              "tp": 1,
+              "fp": 0,
+              "fn": 1,
+              "tn": 5,
+              "recall": 0.5,
+              "precision": 1.0,
+              "falseAlarm": 0.0,
+              "missRate": 0.5,
+              "f1": 0.6666666666666666
+            }
+          ],
+          "best": null,
+          "candidate": {
+            "threshold": 0.3,
+            "tp": 1,
+            "fp": 0,
+            "fn": 1,
+            "tn": 5,
+            "recall": 0.5,
+            "precision": 1.0,
+            "falseAlarm": 0.0,
+            "missRate": 0.5,
+            "f1": 0.6666666666666666
+          },
+          "validation": {
+            "threshold": 0.3,
+            "tp": 1,
+            "fp": 0,
+            "fn": 2,
+            "tn": 4,
+            "recall": 0.3333333333333333,
+            "precision": 1.0,
+            "falseAlarm": 0.0,
+            "missRate": 0.6666666666666666,
+            "f1": 0.5
+          },
+          "count": 7,
+          "reason": "复测组未同时达到检出率和告警率门槛。"
+        }
+      },
+      "screening": {
+        "minScenariosPerClass": 2,
+        "minRecall": 0.5,
+        "maxFalseAlarm": 0.25,
+        "tuningSamples": 3000,
+        "validationSamples": 3000
+      }
+    }
+  },
+  "palmer-penguins": {
+    "sourceRows": 344,
+    "eligibleRows": 344,
+    "trainRows": 110,
+    "label": "is_adelie",
+    "referencePeriod": "2008",
+    "validation": {
+      "rows": 50,
+      "at": "2026-12-02T02:01:35.541466+00:00",
+      "ok": true
+    },
+    "runtime": {
+      "sklearnVersion": "1.9.1",
+      "isolated": false
+    },
+    "comparisons": {
+      "2009": {
+        "rows": [
+          114,
+          120
+        ],
+        "f1": [
+          0.98,
+          0.9807692307692307
+        ],
+        "auc": [
+          0.9990625,
+          0.998868778280543
+        ],
+        "actualPositiveRate": [
+          0.43859649122807015,
+          0.43333333333333335
+        ],
+        "f1Drop": -0.0007692307692307443,
+        "impacted": false,
+        "warnings": [
+          "至少一份数据少于规则要求的 200 个样本，统计结果请谨慎解读。"
+        ],
+        "alerts": {
+          "psi": [
+            "bill_length_mm",
+            "body_mass_g",
+            "bill_depth_mm"
+          ],
+          "pvalue": [],
+          "missing": []
+        },
+        "topField": {
+          "name": "bill_length_mm",
+          "type": "numeric",
+          "psi": 0.32872930964643365,
+          "method": "ks",
+          "statistic": 0.1478696741854637,
+          "pvalue": 0.1429510515366067,
+          "missing": 0.008333333333333333,
+          "referenceMissing": 0.0,
+          "risk": "critical",
+          "distribution": {
+            "labels": [
+              "33.1–36",
+              "36–37.9",
+              "37.9–40.8",
+              "40.8–42",
+              "42–43.9",
+              "43.9–45.5",
+              "45.5–46.5",
+              "46.5–48.6",
+              "48.6–50.5",
+              "50.5–54.3",
+              "缺失"
+            ],
+            "reference": [
+              0.10526315789473684,
+              0.09649122807017543,
+              0.09649122807017543,
+              0.10526315789473684,
+              0.09649122807017543,
+              0.08771929824561403,
+              0.10526315789473684,
+              0.10526315789473684,
+              0.09649122807017543,
+              0.10526315789473684,
+              0.0
+            ],
+            "current": [
+              0.041666666666666664,
+              0.11666666666666667,
+              0.175,
+              0.058333333333333334,
+              0.075,
+              0.05,
+              0.05,
+              0.11666666666666667,
+              0.13333333333333333,
+              0.175,
+              0.008333333333333333
+            ],
+            "psi": 0.32872930964643365
+          },
+          "adjustedPvalue": 0.5718042061464268
+        },
+        "duration": 0.293
+      }
+    }
+  }
+}

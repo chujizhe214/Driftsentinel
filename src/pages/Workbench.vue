@@ -19,9 +19,11 @@ import {
   selectCurrentDataset,
   setMode,
   notify,
+  guest,
+  online,
 } from '../store'
 import { api, percent } from '../api'
-import type { Dataset, Scenario } from '../types'
+import type { Dataset, ImportedPredictions, PredictionBatch, PredictionTable, Scenario } from '../types'
 import Icon from '../components/Icon.vue'
 import HelpTip from '../components/HelpTip.vue'
 import Modal from '../components/Modal.vue'
@@ -57,10 +59,28 @@ const fields = computed(
   () => dataset.value?.profile.fields.filter((f) => f.name !== dataset.value?.label) || [],
 )
 const selectedCount = computed(() => store.scenarios.filter((s) => s.enabled).length)
+const canAddMissingScenario = computed(
+  () => !guest.value && fields.value.length > 0 && store.scenarios.length < 20,
+)
+function addMissingScenario() {
+  if (!canAddMissingScenario.value) return
+  const original = store.scenarios.find((scenario) => scenario.type === 'missing')
+  store.scenarios.push({
+    id: 'missing-' + crypto.randomUUID(),
+    type: 'missing',
+    field:
+      fields.value.find((field) => field.name === original?.field)?.name || fields.value[0].name,
+    strength: 50,
+    category: null,
+    enabled: true,
+  })
+}
 const scenarioCount = computed(
   () => 1 + selectedCount.value * (store.sweep ? 3 : 1) + (store.combine ? 1 : 0),
 )
 const comparing = computed(() => store.mode === 'compare')
+const imported = computed(() => comparing.value ? store.importedPredictions : null)
+const maxSamples = computed(() => (guest.value ? 3000 : 50000))
 const comparisonProblem = computed(() => {
   if (!currentDataset.value) return '请选择或导入本次采集的待检测数据。'
   if (currentDataset.value.id === dataset.value?.id)
@@ -68,8 +88,9 @@ const comparisonProblem = computed(() => {
   if (datasetRole(currentDataset.value) !== 'current') return '请从实际数据集中选择待检测数据。'
   const missing = fields.value.filter(
     (f) =>
-      f.name === store.currentLabel ||
-      !currentDataset.value!.profile.fields.some((c) => c.name === f.name),
+      f.name !== imported.value?.reference.data_id_column &&
+      (f.name === store.currentLabel || f.name === imported.value?.current.data_id_column ||
+        !currentDataset.value!.profile.fields.some((c) => c.name === f.name)),
   )
   if (missing.length) return '待检测数据缺少基准特征字段：' + missing.map((f) => f.name).join('、')
   return ''
@@ -83,10 +104,81 @@ const configLabels = {
   baseline: '基准数据',
   observed: '待检测数据',
   model: '模型适配器',
+  predictions: '预测 CSV',
   scenarios: '漂移场景',
 }
 type ConfigPanel = keyof typeof configLabels
 const configPanel = ref<ConfigPanel | null>(null)
+const predictionTables = ref<PredictionTable[]>([])
+const predictionLoading = ref(false)
+const predictionUpload = ref('')
+const predictionSides = computed(() => [
+  { key: 'reference' as const, name: '基准', dataset: dataset.value, label: dataset.value?.label },
+  { key: 'current' as const, name: '待检测', dataset: currentDataset.value, label: store.currentLabel },
+])
+function emptyBatch(): PredictionBatch {
+  return { table_id: '', data_id_column: '', prediction_id_column: '', class_column: '', probability_column: null }
+}
+const predictionDraft = ref<ImportedPredictions>({
+  reference: emptyBatch(), current: emptyBatch(), positive_class: '1', negative_class: '0',
+})
+const predictionReady = computed(() => {
+  const draft = predictionDraft.value
+  return !!draft.positive_class.trim() && !!draft.negative_class.trim() &&
+    draft.positive_class !== draft.negative_class && predictionSides.value.every(({ key, dataset, label }) => {
+      const batch = draft[key]
+      const table = predictionTables.value.find((entry) => entry.id === batch.table_id)
+      const columns = [batch.prediction_id_column, batch.class_column]
+      if (batch.probability_column) columns.push(batch.probability_column)
+      return !!dataset?.profile.fields.some((entry) => entry.name === batch.data_id_column && entry.name !== label) &&
+        !!table && columns.every((name) => table.columns.includes(name)) && new Set(columns).size === columns.length
+    })
+})
+async function openPredictions() {
+  predictionDraft.value = imported.value ? JSON.parse(JSON.stringify(imported.value)) : {
+    reference: emptyBatch(), current: emptyBatch(), positive_class: '1', negative_class: '0',
+  }
+  openConfig('predictions')
+  predictionLoading.value = true
+  try {
+    predictionTables.value = await api<PredictionTable[]>('/predictions')
+  } catch (e) {
+    importError.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    predictionLoading.value = false
+  }
+}
+function choosePredictionTable(batch: PredictionBatch, id: string) {
+  batch.table_id = id
+  batch.prediction_id_column = ''
+  batch.class_column = ''
+  batch.probability_column = null
+}
+async function importPredictionTable(event: Event, side: 'reference' | 'current') {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file) return
+  predictionUpload.value = side
+  importError.value = ''
+  try {
+    const body = new FormData()
+    body.append('file', file)
+    const table = await api<PredictionTable>('/predictions', { method: 'POST', body })
+    predictionTables.value.unshift(table)
+    choosePredictionTable(predictionDraft.value[side], table.id)
+  } catch (e) {
+    importError.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    predictionUpload.value = ''
+    input.value = ''
+  }
+}
+function applyPredictions() {
+  if (!predictionReady.value) return
+  store.importedPredictions = predictionDraft.value
+  store.activeModelId = null
+  closeConfig()
+}
 
 const canUseDemoLabel = computed(
   () =>
@@ -99,12 +191,18 @@ const runProblem = computed<{ message: string; panel: ConfigPanel } | null>(() =
   if (!dataset.value || datasetRole(dataset.value) !== 'reference')
     return { message: '请选择基准数据。', panel: 'baseline' }
   if (!compatible.value) return { message: modelInputProblem.value, panel: 'model' }
+  if (imported.value && (imported.value.reference.data_id_column === dataset.value.label ||
+    imported.value.current.data_id_column === store.currentLabel))
+    return { message: '业务 ID 与真实标签须选择不同的列。', panel: 'model' }
   if (comparing.value && comparisonProblem.value)
     return { message: comparisonProblem.value, panel: 'observed' }
   if (!comparing.value) {
     if (!selectedCount.value) return { message: '请启用至少一个漂移场景。', panel: 'scenarios' }
-    if (!Number.isInteger(store.samples) || store.samples < 30 || store.samples > 50000)
-      return { message: '场景样本数须为 30 到 50,000 之间的整数。', panel: 'scenarios' }
+    if (!Number.isInteger(store.samples) || store.samples < 30 || store.samples > maxSamples.value)
+      return {
+        message: `场景样本数须为 30 到 ${maxSamples.value.toLocaleString()} 之间的整数。`,
+        panel: 'scenarios',
+      }
     if (!Number.isInteger(store.seed) || store.seed < 0 || store.seed > 4294967295)
       return { message: '随机种子须为 0 到 4,294,967,295 之间的整数。', panel: 'scenarios' }
   }
@@ -117,11 +215,12 @@ const canRun = computed(
 )
 const runLabel = computed(() => (comparing.value ? '运行实际检测' : '运行压力测试'))
 const modelSummary = computed(() => {
+  if (imported.value) return '按业务 ID 对齐两批预测'
   if (!model.value) return '无需接入模型'
   if (!compatible.value) return '模型与基准配置冲突'
   const status = { ready: '可用', unvalidated: '待校验', error: '校验失败' }[model.value.status]
   return (
-    { builtin: '内置模型', adapter: '本地适配器', joblib: '模型文件' }[model.value.kind] +
+    { builtin: '内置模型', adapter: '本地适配器', joblib: '模型文件', onnx: 'ONNX 模型' }[model.value.kind] +
     ' · ' +
     status
   )
@@ -150,7 +249,7 @@ const nodes = computed(() => {
   const adapter = {
     id: 'model' as const,
     icon: 'cable',
-    value: model.value?.name ?? '仅分析数据漂移',
+    value: imported.value ? '导入预测 CSV' : model.value?.name ?? '仅分析数据漂移',
     detail: modelSummary.value,
   }
   const scenarios = {
@@ -168,11 +267,20 @@ function openConfig(panel: ConfigPanel) {
   configPanel.value = panel
 }
 function closeConfig() {
+  if (predictionUpload.value) return
   configPanel.value = null
 }
 function changeMode(mode: 'stress' | 'compare') {
+  if (mode === 'compare' && guest.value) {
+    void router.push({ path: '/login', query: { next: '/' } })
+    return
+  }
   if (store.mode !== mode) setMode(mode)
   activate('config')
+}
+function chooseCsv(input?: HTMLInputElement) {
+  if (guest.value) void router.push({ path: '/login', query: { next: '/datasets' } })
+  else input?.click()
 }
 async function importDataset(event: Event, role: 'reference' | 'current') {
   const input = event.target as HTMLInputElement
@@ -515,22 +623,20 @@ function activate(id: string) {
     <div class="info-strip mb-20">
       <Icon name="clock" :size="13" />
       <span>
-        当前查看：
-        <strong>{{ completed.name }}</strong>
-        · 基准 {{ completed.datasetName
+        实验：<strong>{{ completed.name }}</strong> · 基准 {{ completed.datasetName
         }}{{
           completed.currentDatasetName
             ? ' → 待检测 ' + completed.currentDatasetName
             : ' · 模拟压力测试'
         }}
-        · {{ completed.modelName }}。结果使用本次实验保存的参数。
+        · {{ completed.modelName }}
       </span>
       <RouterLink to="/history" class="link-button" style="margin-left: auto; white-space: nowrap">
         切换实验
       </RouterLink>
     </div>
     <Results v-if="tab === 'results'" :experiment="completed" />
-    <Calibration v-else-if="tab === 'calibration'" :experiment="completed" />
+    <Calibration v-else-if="tab === 'calibration'" :key="completed.id" :experiment="completed" />
     <Report v-else :experiment="completed" />
   </template>
   <section v-else class="panel">
@@ -550,7 +656,7 @@ function activate(id: string) {
       </button>
     </div>
   </section>
-  <Modal v-if="configPanel" :title="'配置' + configLabels[configPanel]" @close="closeConfig">
+  <Modal v-if="configPanel" :title="'配置' + configLabels[configPanel]" :wide="configPanel === 'predictions'" @close="closeConfig">
     <template v-if="configPanel === 'baseline'">
       <div class="flex between">
         <div class="field-label field-label-with-help">
@@ -589,10 +695,10 @@ function activate(id: string) {
       <button
         class="btn sm mt-12"
         :disabled="uploading || updatingLabel || store.running"
-        @click="baselineInput?.click()"
+        @click="chooseCsv(baselineInput)"
       >
         <Icon name="upload" :size="13" />
-        导入基准 CSV
+        {{ guest ? '登录后导入基准 CSV' : '导入基准 CSV' }}
       </button>
       <input
         ref="baselineInput"
@@ -609,7 +715,7 @@ function activate(id: string) {
         </div>
         <select
           id="label-select"
-          :disabled="updatingLabel"
+          :disabled="updatingLabel || (online && dataset.id === 'bank-reference')"
           :value="dataset?.label || ''"
           @change="setLabel(($event.target as HTMLSelectElement).value || null)"
         >
@@ -647,7 +753,7 @@ function activate(id: string) {
       <button
         class="btn sm mt-12"
         :disabled="uploading || store.running"
-        @click="currentInput?.click()"
+        @click="chooseCsv(currentInput)"
       >
         <Icon name="upload" :size="13" />
         {{ uploading ? '正在导入…' : '导入待检测 CSV' }}
@@ -691,7 +797,7 @@ function activate(id: string) {
     <template v-else-if="configPanel === 'model'">
       <div class="form-field">
         <label class="screen-reader" for="model-select">选择模型</label>
-        <select id="model-select" v-model="store.activeModelId">
+        <select id="model-select" v-model="store.activeModelId" @change="store.importedPredictions = null">
           <option :value="null">仅分析数据漂移</option>
           <option v-for="m in store.models" :key="m.id" :value="m.id">
             {{ m.name }} · v{{ m.version }}
@@ -701,11 +807,11 @@ function activate(id: string) {
       <div v-if="model" class="mt-12">
         <div class="kv">
           <span>预测接口</span>
-          <strong class="mono">predict{{ model.hasProba ? ' · predict_proba' : '' }}</strong>
+          <strong class="mono">{{ model.kind === 'onnx' ? 'ONNX' : 'predict' }}{{ model.hasProba ? ' · 正类概率' : '' }}</strong>
         </div>
         <div class="kv">
           <span>运行环境</span>
-          <strong>本地 Python</strong>
+          <strong>{{ model.kind === 'onnx' ? '服务端 CPU' : model.kind === 'builtin' ? '平台内置' : '本机 Python' }}</strong>
         </div>
         <div class="kv">
           <span>状态</span>
@@ -715,10 +821,75 @@ function activate(id: string) {
         </div>
       </div>
       <p v-if="modelInputProblem" class="error-box">{{ modelInputProblem }}</p>
-      <RouterLink to="/models" class="link-button mt-12">
-        接入我的模型
-        <Icon name="arrow" :size="12" />
-      </RouterLink>
+      <div v-if="comparing && !guest" class="mt-12">
+        <button class="btn" :disabled="!dataset || !currentDataset" @click="openPredictions">
+          <Icon name="csv" :size="14" />
+          {{ imported ? '修改预测 CSV 配置' : '导入预测 CSV' }}
+        </button>
+        <button v-if="imported" class="btn subtle" @click="store.importedPredictions = null">移除预测配置</button>
+        <p class="small muted mt-12">已有预测时，上传基准和待检测两批预测，按业务 ID 对齐。请先选好两份数据。</p>
+      </div>
+    </template>
+    <template v-else-if="configPanel === 'predictions'">
+      <p class="small muted">每行对应一条业务数据。两份预测必须分别覆盖各自数据中的全部 ID，正类概率选填。</p>
+      <div class="grid two mt-12">
+        <label class="form-field">
+          <span>正类值</span>
+          <input v-model="predictionDraft.positive_class" maxlength="512" />
+        </label>
+        <label class="form-field">
+          <span>负类值</span>
+          <input v-model="predictionDraft.negative_class" maxlength="512" />
+        </label>
+      </div>
+      <div v-for="side in predictionSides" :key="side.key" class="mt-20">
+        <strong>{{ side.name }} · {{ side.dataset?.name }}</strong>
+        <div class="grid two mt-12">
+          <label class="form-field">
+            <span>{{ side.name }}数据的业务 ID 列</span>
+            <select v-model="predictionDraft[side.key].data_id_column">
+              <option value="">请选择</option>
+              <option v-for="field in side.dataset?.profile.fields.filter((field) => field.name !== side.label)" :key="field.name">{{ field.name }}</option>
+            </select>
+          </label>
+          <label class="form-field">
+            <span>上传{{ side.name }}预测 CSV</span>
+            <input type="file" accept=".csv" :disabled="predictionLoading || !!predictionUpload" @change="importPredictionTable($event, side.key)" />
+          </label>
+        </div>
+        <label class="form-field mt-12">
+          <span>{{ side.name }}预测文件</span>
+          <select :value="predictionDraft[side.key].table_id" :disabled="predictionLoading || !!predictionUpload"
+            @change="choosePredictionTable(predictionDraft[side.key], ($event.target as HTMLSelectElement).value)">
+            <option value="">请选择已上传文件</option>
+            <option v-for="table in predictionTables" :key="table.id" :value="table.id">{{ table.name }}（{{ table.rows }} 行）</option>
+          </select>
+        </label>
+        <div v-if="predictionDraft[side.key].table_id" class="grid three mt-12">
+          <label class="form-field">
+            <span>{{ side.name }}预测的业务 ID 列</span>
+            <select v-model="predictionDraft[side.key].prediction_id_column">
+              <option value="">请选择</option>
+              <option v-for="column in predictionTables.find((table) => table.id === predictionDraft[side.key].table_id)?.columns" :key="column">{{ column }}</option>
+            </select>
+          </label>
+          <label class="form-field">
+            <span>{{ side.name }}预测类别列</span>
+            <select v-model="predictionDraft[side.key].class_column">
+              <option value="">请选择</option>
+              <option v-for="column in predictionTables.find((table) => table.id === predictionDraft[side.key].table_id)?.columns" :key="column">{{ column }}</option>
+            </select>
+          </label>
+          <label class="form-field">
+            <span>{{ side.name }}正类概率列</span>
+            <select v-model="predictionDraft[side.key].probability_column">
+              <option :value="null">无概率</option>
+              <option v-for="column in predictionTables.find((table) => table.id === predictionDraft[side.key].table_id)?.columns" :key="column">{{ column }}</option>
+            </select>
+          </label>
+        </div>
+      </div>
+      <p v-if="predictionUpload" role="status" class="small muted mt-12">正在导入预测 CSV…</p>
     </template>
     <template v-else>
       <div
@@ -740,6 +911,15 @@ function activate(id: string) {
             @click="s.enabled = !s.enabled"
           >
             <span></span>
+          </button>
+          <button
+            v-if="s.id.startsWith('missing-') && s.type === 'missing'"
+            type="button"
+            class="btn sm subtle"
+            aria-label="移除缺失场景"
+            @click="store.scenarios = store.scenarios.filter((scenario) => scenario.id !== s.id)"
+          >
+            <Icon name="x" :size="13" />
           </button>
         </div>
         <div class="scenario-detail">
@@ -792,6 +972,16 @@ function activate(id: string) {
           </div>
         </div>
       </div>
+      <button
+        v-if="!guest"
+        type="button"
+        class="btn subtle mt-12"
+        :disabled="!canAddMissingScenario"
+        @click="addMissingScenario"
+      >
+        <Icon name="plus" :size="14" />
+        添加缺失场景
+      </button>
       <div class="grid two mt-20" style="gap: 10px">
         <div class="form-field">
           <div class="field-label field-label-with-help">
@@ -824,7 +1014,7 @@ function activate(id: string) {
             v-model.number="store.samples"
             type="number"
             min="30"
-            max="50000"
+            :max="maxSamples"
           />
         </div>
       </div>
@@ -867,7 +1057,15 @@ function activate(id: string) {
       </button>
     </div>
     <template #footer>
-      <button class="btn primary" @click="closeConfig">完成配置</button>
+      <RouterLink v-if="configPanel === 'model'" :to="guest ? '/models' : { path: '/models', query: { add: 'onnx' } }" class="btn" @click="closeConfig">
+        <Icon :name="guest ? 'layers' : 'plus'" :size="14" />
+        {{ guest ? '查看可用模型' : '接入我的模型' }}
+      </RouterLink>
+      <template v-if="configPanel === 'predictions'">
+        <button class="btn" :disabled="!!predictionUpload" @click="openConfig('model')">返回模型选择</button>
+        <button class="btn primary" :disabled="!predictionReady || !!predictionUpload" @click="applyPredictions">使用两批预测</button>
+      </template>
+      <button v-else class="btn primary" @click="closeConfig">完成配置</button>
     </template>
   </Modal>
 </template>

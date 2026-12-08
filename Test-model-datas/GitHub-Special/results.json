@@ -1,0 +1,176 @@
+{
+  "versions": {
+    "scikit-learn": "1.9.1",
+    "xgboost": "2.1.4",
+    "catboost": "1.2.10",
+    "onnxruntime": "1.32.0"
+  },
+  "sources": {
+    "agaricus.train": {
+      "url": "https://raw.githubusercontent.com/dmlc/xgboost/master/demo/data/agaricus.txt.train",
+      "sha256": "915c2def06e9b44a306ad097fe8b6652c7c477d9c1e605bd2130ad20a70a8ad6"
+    },
+    "agaricus.test": {
+      "url": "https://raw.githubusercontent.com/dmlc/xgboost/master/demo/data/agaricus.txt.test",
+      "sha256": "765db79391141953d890ce197fe828a621d6487fbba4de5e4d2217bd140371c0"
+    },
+    "titanic.csv": {
+      "url": "https://raw.githubusercontent.com/datasciencedojo/datasets/master/titanic.csv",
+      "sha256": "4a437fde05fe5264e1701a7387ac6fb75393772ba38bb2c9c566405af5af4bd7"
+    },
+    "wine.csv": {
+      "url": "https://raw.githubusercontent.com/scikit-learn/scikit-learn/main/sklearn/datasets/data/wine_data.csv",
+      "sha256": "10e8a802908b34f86e5da8ce962f3c806694bc98450a18f61851af59f324bede"
+    },
+    "diabetes_data.gz": {
+      "url": "https://raw.githubusercontent.com/scikit-learn/scikit-learn/main/sklearn/datasets/data/diabetes_data_raw.csv.gz",
+      "sha256": "7fc0ded571454b1982210d3bb43f0aca44eae01a0b8654a3b24022bdb6b38009"
+    },
+    "diabetes_target.gz": {
+      "url": "https://raw.githubusercontent.com/scikit-learn/scikit-learn/main/sklearn/datasets/data/diabetes_target.csv.gz",
+      "sha256": "8e53f65eb811df43c206f3534bb3af0e5fed213bc37ed6ba36310157d6023803"
+    },
+    "mnist-12.onnx": {
+      "url": "https://media.githubusercontent.com/media/onnx/models/main/validated/vision/classification/mnist/model/mnist-12.onnx",
+      "sha256": "5c688690f8bacf667d4c2074af5ad0646ca328d7ab03eccf944a65b320171bdd"
+    },
+    "mnist-12.tar.gz": {
+      "url": "https://media.githubusercontent.com/media/onnx/models/main/validated/vision/classification/mnist/model/mnist-12.tar.gz",
+      "sha256": "a53a59dcaca8804a0f6dfda9a3cf2e082979589391dbde73640b60684f1d24e9"
+    }
+  },
+  "results": {
+    "01_xgboost_sparse": {
+      "joblib_reverse_positive": {
+        "status": "completed",
+        "fields": 126,
+        "groups": [
+          {
+            "rows": 800,
+            "f1": 1.0,
+            "auc": 1.0
+          },
+          {
+            "rows": 811,
+            "f1": 1.0,
+            "auc": 1.0
+          }
+        ],
+        "runtime": {
+          "sklearnVersion": "1.9.1",
+          "isolated": false
+        }
+      },
+      "native_upload": {
+        "detail": "请选择 .joblib 模型文件。"
+      },
+      "local_adapter": {
+        "status": "completed",
+        "fields": 126,
+        "groups": [
+          {
+            "rows": 800,
+            "f1": 1.0,
+            "auc": 0.9999999999999999
+          },
+          {
+            "rows": 811,
+            "f1": 1.0,
+            "auc": 1.0
+          }
+        ],
+        "runtime": {
+          "sklearnVersion": "1.9.1",
+          "isolated": false
+        }
+      }
+    },
+    "02_catboost_mixed": {
+      "joblib_raw": {
+        "detail": "模型输出校验失败：Invalid type for cat_feature[non-default value idx=0,feature_idx=5]=nan : cat_features must be integer or string, real number values and NaN values should be converted to string."
+      },
+      "joblib_prepared": {
+        "status": "completed",
+        "fields": 6,
+        "groups": [
+          {
+            "rows": 200,
+            "f1": 0.7482014388489209,
+            "auc": 0.8333861260690529
+          },
+          {
+            "rows": 201,
+            "f1": 0.76,
+            "auc": 0.8611227482195224
+          }
+        ],
+        "runtime": {
+          "sklearnVersion": "1.9.1",
+          "isolated": false
+        }
+      },
+      "native_upload": {
+        "detail": "请选择 .joblib 模型文件。"
+      },
+      "local_adapter_raw": {
+        "status": "completed",
+        "fields": 6,
+        "groups": [
+          {
+            "rows": 200,
+            "f1": 0.7482014388489209,
+            "auc": 0.8333861260690529
+          },
+          {
+            "rows": 201,
+            "f1": 0.76,
+            "auc": 0.8611227482195224
+          }
+        ],
+        "runtime": {
+          "sklearnVersion": "1.9.1",
+          "isolated": false
+        }
+      }
+    },
+    "03_sklearn_wine_multiclass": {
+      "target_values": 3,
+      "validation": {
+        "detail": "模型输出校验失败：请选择二分类模型，并填写模型训练时使用的正类和负类值。"
+      }
+    },
+    "04_sklearn_diabetes_regression": {
+      "target_values": 214,
+      "validation": {
+        "detail": "模型输出校验失败：预测类别与模型配置的正类/负类不一致"
+      }
+    },
+    "05_onnx_mnist_image": {
+      "external_predictions_match": true,
+      "tensor_input": [
+        1,
+        1,
+        28,
+        28
+      ],
+      "tensor_output": [
+        1,
+        10
+      ],
+      "native_upload": {
+        "detail": "请选择 .joblib 模型文件。"
+      },
+      "wide_csv": {
+        "detail": "CSV 格式有误，请检查分隔符与引号。"
+      }
+    },
+    "public_https": {
+      "third_party_joblib": {
+        "detail": "在线工作区仅支持内置模型"
+      },
+      "local_adapter": {
+        "detail": "在线工作区仅支持内置模型"
+      }
+    }
+  }
+}

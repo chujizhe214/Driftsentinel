@@ -1,8 +1,8 @@
 import { computed, reactive, watch } from 'vue'
 import { api, post } from './api'
-import type { Dataset, DatasetRole, Model, Rules, Experiment, Scenario, RunRequest } from './types'
+import type { Dataset, DatasetRole, Model, Rules, Experiment, Scenario, RunRequest, ImportedPredictions } from './types'
 
-const defaults: Rules = {
+export const defaultRules: Rules = {
   warning: 0.2,
   critical: 0.3,
   pvalue: 0.05,
@@ -20,6 +20,8 @@ function saved() {
   }
 }
 const previous = saved()
+type Session = { mode: 'local' | 'online'; account: { id: string; username: string } | null }
+type Health = { version: string; storage?: string; mode: string; joblibUpload?: boolean }
 export const store = reactive({
   ready: false,
   loading: true,
@@ -27,11 +29,12 @@ export const store = reactive({
   datasets: [] as Dataset[],
   models: [] as Model[],
   experiments: [] as Experiment[],
-  rules: { ...defaults },
+  rules: { ...defaultRules },
   activeDatasetId: previous.activeDatasetId ?? 'bank-reference',
   mode: (previous.mode === 'compare' ? 'compare' : 'stress') as 'stress' | 'compare',
   currentDatasetId: (previous.currentDatasetId || '') as string,
   currentLabel: (previous.currentLabel || null) as string | null,
+  importedPredictions: (previous.importedPredictions || null) as ImportedPredictions | null,
   activeModelId:
     previous.activeModelId === undefined
       ? 'bank-logistic-v1'
@@ -47,8 +50,23 @@ export const store = reactive({
   running: false,
   progress: 0,
   toasts: [] as { id: number; text: string; tone: 'default' | 'error' | 'success' }[],
-  health: null as { version: string; storage: string; mode: string } | null,
+  session: null as Session | null,
+  health: null as Health | null,
 })
+export const online = computed(() => store.session?.mode === 'online')
+export const guest = computed(() => online.value && !store.session?.account)
+export const canUploadJoblib = computed(
+  () => !online.value || (!!store.session?.account && !!store.health?.joblibUpload),
+)
+export const sessionChangeKey = 'ds-session-changed'
+
+export function broadcastSessionChange() {
+  try {
+    localStorage.setItem(sessionChangeKey, String(Date.now()))
+  } catch {
+    // The current tab can still reload if browser storage is unavailable.
+  }
+}
 const previousDatasetRoles = computed(() => {
   const roles = new Map<string, DatasetRole>()
   if (store.activeDatasetId) roles.set(store.activeDatasetId, 'reference')
@@ -81,15 +99,18 @@ export const currentDataset = computed(() =>
 )
 export const model = computed(() => store.models.find((m) => m.id === store.activeModelId))
 export const modelInputProblem = computed(() => {
-  if (!model.value || model.value.kind !== 'builtin') return ''
+  if (!model.value || !['builtin', 'onnx'].includes(model.value.kind)) return ''
+  if (model.value.kind === 'onnx' && !model.value.onnxMapping)
+    return '请先在模型页面配置 ONNX 输入和输出。'
+  const modelKind = model.value.kind === 'builtin' ? '内置模型' : 'ONNX 模型'
   const label = dataset.value?.label
   if (label && model.value.features.includes(label))
-    return `“${label}”是内置模型所需的输入特征，不能同时作为真实标签。请选择实际结果列，或切换为“仅分析数据漂移”。`
+    return `“${label}”是${modelKind}所需的输入特征，不能同时作为真实标签。请选择实际结果列，或切换为“仅分析数据漂移”。`
   const missing = model.value.features.filter(
     (name) => !dataset.value?.profile.fields.some((f) => f.name === name),
   )
   return missing.length
-    ? `内置模型缺少输入字段：${missing.join('、')}。请选择匹配适配器，或切换为“仅分析数据漂移”。`
+    ? `${modelKind}缺少输入字段：${missing.join('、')}。请选择匹配模型，或切换为“仅分析数据漂移”。`
     : ''
 })
 export const compatible = computed(() => !modelInputProblem.value)
@@ -247,6 +268,7 @@ export function resetScenarios() {
   ]
 }
 export function selectDataset(id: string) {
+  if (store.activeDatasetId !== id) store.importedPredictions = null
   store.activeDatasetId = id
   if (id && id === store.currentDatasetId) selectCurrentDataset('')
   store.samples = dataset.value?.profile.rows || 1000
@@ -254,6 +276,7 @@ export function selectDataset(id: string) {
   if (!compatible.value) store.activeModelId = null
 }
 export function selectCurrentDataset(id: string) {
+  if (store.currentDatasetId !== id) store.importedPredictions = null
   store.currentDatasetId = id
   // New observations have no confirmed ground truth until the user selects it.
   store.currentLabel = null
@@ -284,6 +307,7 @@ export async function loadDemo() {
     }
   }
   store.mode = 'stress'
+  store.importedPredictions = null
   store.activeDatasetId = 'bank-reference'
   if (store.currentDatasetId === 'bank-reference') selectCurrentDataset('')
   store.activeModelId = 'bank-logistic-v1'
@@ -299,12 +323,31 @@ export async function initialize() {
   store.loading = true
   store.connectionError = ''
   try {
+    const firstLoad = !store.session
+    store.session = await api<Session>('/auth/session')
+    if (firstLoad && online.value) {
+      Object.assign(store, {
+        activeDatasetId: 'bank-reference',
+        activeModelId: 'bank-logistic-v1',
+        mode: 'stress',
+        currentDatasetId: '',
+        currentLabel: null,
+        importedPredictions: null,
+        scenarios: [],
+        seed: 42,
+        samples: 1357,
+        sweep: true,
+        combine: false,
+        experimentName: 'Bank Marketing · 稳定性实验',
+        currentId: '',
+      })
+    }
     const [ds, ms, es, rules, health] = await Promise.all([
       api<Dataset[]>('/datasets'),
       api<Model[]>('/models'),
       api<Experiment[]>('/experiments'),
       api<Rules>('/rules'),
-      api<{ version: string; storage: string; mode: string }>('/health'),
+      api<Health>('/health'),
     ])
     store.datasets = ds
     store.models = ms
@@ -322,11 +365,14 @@ export async function initialize() {
     }
     if (!store.scenarios.length) resetScenarios()
     const active = es.find((e) => e.status === 'running' || e.status === 'queued')
-    const current = active?.id || (es.some((e) => e.id === store.currentId) ? store.currentId : '')
+    const current =
+      active?.id ||
+      (es.some((e) => e.id === store.currentId) ? store.currentId : '') ||
+      (online.value ? es.find((e) => e.status === 'completed')?.id : '')
     if (current) await openExperiment(current)
     store.ready = true
   } catch (e) {
-    store.connectionError = e instanceof Error ? e.message : '连接本地服务失败'
+    store.connectionError = e instanceof Error ? e.message : '连接工作区失败'
   } finally {
     store.loading = false
   }
@@ -357,7 +403,14 @@ async function trackExperiment(item: Experiment, version: number) {
   if (item.status === 'completed') {
     await animateProgress(item.progress)
     if (version !== tracking) return
-    notify('实验已完成，结果已保存到本机', 'success')
+    notify(
+      guest.value
+        ? '示例实验已完成'
+        : online.value
+          ? '实验结果已保存到个人工作区'
+          : '实验已完成，结果已保存到本机',
+      'success',
+    )
   } else {
     progressMotion?.stop()
     store.progress = item.progress
@@ -380,18 +433,20 @@ async function poll(id: string, version: number) {
 }
 export async function run(overrides?: Partial<RunRequest>) {
   if (store.running) return
-  if (!dataset.value) {
+  const datasetId = overrides?.dataset_id || dataset.value?.id
+  if (!datasetId) {
     notify('请先选择数据集', true)
     return
   }
   const payload: RunRequest = {
     name: store.experimentName,
-    dataset_id: dataset.value.id,
+    dataset_id: datasetId,
     mode: store.mode,
     current_dataset_id: store.mode === 'compare' ? store.currentDatasetId || null : null,
     current_label: store.mode === 'compare' ? store.currentLabel : null,
     model_id: store.activeModelId,
-    label: dataset.value.label,
+    predictions: store.mode === 'compare' && !store.activeModelId ? store.importedPredictions : null,
+    label: dataset.value?.label ?? null,
     seed: store.seed,
     samples: store.mode === 'compare' ? null : store.samples,
     scenarios: store.mode === 'compare' ? [] : store.scenarios,
@@ -433,6 +488,7 @@ watch(
     store.mode,
     store.currentDatasetId,
     store.currentLabel,
+    store.importedPredictions,
     store.activeModelId,
     store.scenarios,
     store.seed,
@@ -443,6 +499,7 @@ watch(
     store.currentId,
   ],
   () => {
+    if (store.session?.mode !== 'local') return
     localStorage.setItem(
       'ds-workspace-v1',
       JSON.stringify({
@@ -450,6 +507,7 @@ watch(
         mode: store.mode,
         currentDatasetId: store.currentDatasetId,
         currentLabel: store.currentLabel,
+        importedPredictions: store.importedPredictions,
         activeModelId: store.activeModelId,
         scenarios: store.scenarios,
         seed: store.seed,

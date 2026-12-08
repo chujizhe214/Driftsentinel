@@ -1,4 +1,4 @@
-"""Load and run one trusted model in the Python environment selected by the backend."""
+"""Load and run one model in the Python environment selected by the backend."""
 
 import importlib.util
 import os
@@ -6,6 +6,14 @@ import pickle
 import sys
 import warnings
 from pathlib import Path
+
+# Bound native allocations before loading numerical libraries on the deployment platform.
+if sys.platform == 'linux' and len(sys.argv) > 2 and sys.argv[2] in ('onnx', 'onnx-inspect'):
+    import resource
+
+    soft, hard = resource.getrlimit(resource.RLIMIT_AS)
+    memory_limit = 2 * 1024**3
+    resource.setrlimit(resource.RLIMIT_AS, (memory_limit if soft < 0 else min(memory_limit, soft), hard))
 
 import numpy as np
 import pandas as pd
@@ -69,7 +77,18 @@ def main():
         try:
             warnings.filterwarnings('error', category=InconsistentVersionWarning)
             path, kind, positive_class, negative_class = sys.argv[1:]
-            predict = load_model(Path(path), kind, positive_class, negative_class)
+            if kind == 'onnx-inspect':
+                from onnx_model import inspect_session, session_for
+
+                send('ok', inspect_session(session_for(Path(path))))
+                return
+            if kind == 'onnx':
+                from onnx_model import load_model as load_onnx_model
+
+                mapping = pickle.load(sys.stdin.buffer)
+                predict = load_onnx_model(path, mapping, positive_class, negative_class)
+            else:
+                predict = load_model(Path(path), kind, positive_class, negative_class)
             send('ready')
             while True:
                 try:

@@ -2,7 +2,9 @@ import { test, expect } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import { resolve } from 'node:path'
 import { readFile } from 'node:fs/promises'
+import { execFileSync } from 'node:child_process'
 import { chartPalette } from '../../src/chartPalette'
+import type { CalibrationBatch, CalibrationResult, Experiment, Rules } from '../../src/types'
 
 async function clickTrendPoint(page: Page, label: RegExp, color: string) {
   const canvas = page.getByRole('img', { name: label })
@@ -43,6 +45,68 @@ async function clickTrendPoint(page: Page, label: RegExp, color: string) {
   await page.mouse.click(point.x, point.y)
 }
 
+test('在工作台接入 ONNX 并使用两批预测 CSV 得到指标', async ({ page }) => {
+  const rows = Array.from({ length: 40 }, (_, i) => ({
+    id: String(i).padStart(3, '0'), signal: i % 2 ? 1 : -1, truth: i % 2,
+  }))
+  const data = Buffer.from('key,x,truth\n' + rows.map((row) => `${row.id},${row.signal},${row.truth}`).join('\n'))
+  const prediction = Buffer.from('id,class,score\n' + [...rows].reverse().map(
+    (row) => `${row.id},${row.truth},${row.truth}`,
+  ).join('\n'))
+  const csv = (name: string, buffer: Buffer) => ({ name, mimeType: 'text/csv', buffer })
+  await page.goto('/')
+  await page.getByRole('button', { name: '实际数据对比', exact: true }).click()
+  const finish = page.getByRole('button', { name: '完成配置', exact: true })
+  await page.getByRole('button', { name: '配置基准数据', exact: true }).click()
+  await page.getByLabel('导入基准 CSV', { exact: true }).setInputFiles(csv('browser-prediction-reference.csv', data))
+  await expect(page.locator('#dataset-select option:checked')).toHaveText('browser-prediction-reference')
+  await finish.click()
+  await page.getByRole('button', { name: '配置待检测数据', exact: true }).click()
+  await page.getByLabel('导入待检测 CSV', { exact: true }).setInputFiles(csv('browser-prediction-current.csv', data))
+  await page.locator('#current-label-select').selectOption('truth')
+  await finish.click()
+  const modelConfig = page.getByRole('button', { name: '配置模型适配器', exact: true })
+  await modelConfig.click()
+  await page.getByRole('link', { name: '接入我的模型' }).click()
+  await expect(page.getByLabel('接入方式')).toHaveValue('onnx')
+  const model = execFileSync('python', ['-c',
+    'import sys; sys.path.insert(0, "tests"); from test_online_predictions import tabular_model; sys.stdout.buffer.write(tabular_model([None, 1]).SerializeToString())',
+  ])
+  await page.getByLabel('模型文件', { exact: true }).setInputFiles({
+    name: 'browser-onnx.onnx', mimeType: 'application/octet-stream', buffer: model,
+  })
+  await page.getByRole('button', { name: '上传并配置' }).click()
+  const mapping = page.getByRole('dialog', { name: '配置 ONNX 输入和输出' })
+  await mapping.getByLabel('signal · 第 1 列').selectOption('x')
+  await mapping.getByLabel('正类概率输出（可选）').selectOption('prob')
+  await mapping.getByLabel('正类概率所在列').selectOption({ label: '第 2 列' })
+  await mapping.getByRole('button', { name: '保存并校验输出' }).click()
+  await expect(page.locator('.catalog-card').filter({ hasText: 'browser-onnx' })).toContainText('正类概率可用')
+
+  await page.getByRole('link', { name: '实验工作台', exact: true }).click()
+  await modelConfig.click()
+  await page.getByRole('button', { name: '导入预测 CSV', exact: true }).click()
+  const form = page.getByRole('dialog', { name: '配置预测 CSV' })
+  for (const side of ['基准', '待检测']) {
+    await form.getByLabel(side + '数据的业务 ID 列').selectOption('key')
+    await form.getByLabel('上传' + side + '预测 CSV').setInputFiles(csv(side + '.csv', prediction))
+    await form.getByLabel(side + '预测的业务 ID 列').selectOption('id')
+    await form.getByLabel(side + '预测类别列').selectOption('class')
+  }
+  await form.getByLabel('基准正类概率列').selectOption('score')
+  await form.getByRole('button', { name: '使用两批预测' }).click()
+  await expect(page.locator('.workflow-node')).toContainText(['基准数据', '待检测数据', '导入预测 CSV'])
+  const started = page.waitForResponse((response) =>
+    response.url().endsWith('/api/experiments') && response.request().method() === 'POST',
+  )
+  await page.getByRole('button', { name: '运行实际检测', exact: true }).click()
+  const experiment = await (await started).json()
+  await page.getByRole('button', { name: '查看已保存结果', exact: true }).click()
+  await expect(page.getByRole('heading', { name: '导入预测指标对照' })).toBeVisible()
+  await expect(page.getByRole('region', { name: '字段漂移报告' }).getByRole('button', { name: 'key', exact: true })).toHaveCount(0)
+  expect((await page.request.delete(`/api/experiments/${experiment.id}`)).ok()).toBe(true)
+})
+
 test('完整实验：配置、计算、分布、校准、报告、历史与复现', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
@@ -50,6 +114,10 @@ test('完整实验：配置、计算、分布、校准、报告、历史与复�
   await expect(page.getByRole('heading', { name: '漂移压力测试', exact: true })).toBeVisible()
   await page.getByRole('button', { name: '加载示例' }).click()
   await page.getByRole('button', { name: '配置漂移场景', exact: true }).click()
+  await expect(page.getByRole('switch')).toHaveCount(5)
+  await page.getByRole('button', { name: '添加缺失场景', exact: true }).click()
+  await expect(page.getByRole('switch')).toHaveCount(6)
+  await page.getByRole('button', { name: '移除缺失场景', exact: true }).click()
   await expect(page.getByRole('switch')).toHaveCount(5)
   await page.getByRole('switch', { name: '极端值注入', exact: true }).click()
   await page.getByRole('checkbox', { name: /增加多字段组合压力场景/ }).check()
@@ -75,7 +143,12 @@ test('完整实验：配置、计算、分布、校准、报告、历史与复�
   await duration.click()
   await expect(duration).toHaveAttribute('aria-expanded', 'false')
   await page.getByRole('button', { name: '阈值校准', exact: false }).first().click()
-  await expect(page.getByRole('heading', { name: '各阈值的实际检测结果' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '各阈值的模拟检测结果' })).toBeVisible()
+  await expect(page.getByText(/来自原始数据中互不重叠的样本/)).toBeVisible()
+  await page.getByRole('button', { name: 'KS / 卡方 p 值', exact: true }).click()
+  await expect(page.getByRole('cell', { name: 'BH 校正后 p < 0.050', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '缺失率', exact: true }).click()
+  await expect(page.getByRole('cell', { name: '> 0.10', exact: true })).toBeVisible()
   await page.getByRole('button', { name: '报告与导出', exact: false }).click()
   await page.getByRole('button', { name: 'JSON', exact: true }).click()
   await expect(page.locator('.code-block')).toContainText('"schema_version"')
@@ -101,6 +174,252 @@ test('完整实验：配置、计算、分布、校准、报告、历史与复�
   await expect(page.getByRole('heading', { name: '漂移压力测试', exact: true })).toBeVisible()
   await page.screenshot({ path: 'test-results/workbench-desktop.png', fullPage: true })
   expect(errors).toEqual([])
+})
+
+test('只有复测通过且符合 PSI 严重阈值的候选值可以保存', async ({ page, request }) => {
+  const submitted = await request.post('/api/experiments', {
+    data: {
+      name: '复测候选阈值页面测试',
+      dataset_id: 'bank-reference',
+      model_id: 'bank-logistic-v1',
+      label: 'y',
+      samples: 250,
+      sweep: false,
+      scenarios: [{ id: 'shift', type: 'mean_shift', field: 'duration', strength: 20 }],
+    },
+  })
+  expect(submitted.status()).toBe(202)
+  const { id } = await submitted.json()
+  const path = `/api/experiments/${id}`
+  await expect.poll(async () => (await (await request.get(path)).json()).status).toBe('completed')
+  const rules: Rules = await (await request.get('/api/rules')).json()
+  let stage: 'legacy' | 'failed' | 'conflict' | 'verified' = 'legacy'
+  await page.route(`**${path}`, async (route) => {
+    const experiment: Experiment = await (await route.fetch()).json()
+    const cal = experiment.result!.calibration
+    const psi = cal.families.psi
+    const candidate = {
+      threshold: 0.5,
+      tp: 2,
+      fp: 0,
+      fn: 0,
+      tn: 2,
+      recall: 1,
+      precision: 1,
+      falseAlarm: 0,
+      missRate: 0,
+      f1: 1,
+    }
+    psi.best = candidate
+    if (stage === 'legacy') {
+      delete cal.screening
+      psi.rows = [
+        { ...candidate, threshold: 0.2, fp: 9, tn: 2, falseAlarm: 9 / 11 },
+        { ...candidate, fp: 4, tn: 7, falseAlarm: 4 / 11 },
+      ]
+    } else {
+      psi.candidate = candidate
+      psi.validation = candidate
+      if (stage === 'failed') {
+        psi.best = null
+        psi.validation = {
+          ...candidate,
+          tp: 0,
+          fn: 2,
+          recall: 0,
+          precision: null,
+          missRate: 1,
+          f1: 0,
+        }
+        psi.reason = '复测组未同时达到检出率和告警率门槛。'
+      } else psi.reason = null
+    }
+    await route.fulfill({ json: experiment })
+  })
+  await page.route('**/api/rules', (route) => {
+    const json =
+      route.request().method() === 'PUT'
+        ? route.request().postDataJSON()
+        : { ...rules, critical: stage === 'verified' ? 0.6 : 0.3 }
+    return route.fulfill({ json })
+  })
+  await page.addInitScript((currentId) => {
+    localStorage.setItem('ds-workspace-v1', JSON.stringify({ currentId }))
+  }, id)
+  await page.goto('/#/?tab=calibration')
+  const apply = page.getByRole('button', { name: '采用候选阈值' })
+  const legacyNotice = page.getByText(/历史实验未经过留出复测/)
+  const candidateCard = page.locator('section.panel').filter({
+    has: page.getByRole('heading', { name: '暂无可靠候选' }),
+  })
+  await expect(candidateCard.getByText(/历史实验未经过留出复测/)).toBeVisible()
+  await expect(candidateCard.getByText('PSI ≥ 0.5', { exact: true })).toBeVisible()
+  await expect(candidateCard.getByText(/仍告警 4\/11/)).toBeVisible()
+  await expect(apply).toHaveCount(0)
+  await page.getByRole('button', { name: 'KS / 卡方 p 值', exact: true }).click()
+  await expect(candidateCard.getByText(/历史实验未经过留出复测/)).toBeVisible()
+  await page.getByRole('button', { name: '缺失率', exact: true }).click()
+  await expect(candidateCard.getByText('数据监控默认起点', { exact: true })).toBeVisible()
+  await expect(candidateCard.getByText('缺失率 > 0.1', { exact: true })).toBeVisible()
+
+  stage = 'failed'
+  await page.reload()
+  await expect(legacyNotice).toHaveCount(0)
+  await expect(page.getByText('留出复测未通过', { exact: true })).toBeVisible()
+  await expect(page.getByRole('cell', { name: '0/2 · 0%', exact: true }).first()).toBeVisible()
+  await expect(apply).toHaveCount(0)
+
+  stage = 'conflict'
+  await page.reload()
+  await expect(page.getByText(/此候选值须低于当前 PSI 严重阈值 0\.3/)).toBeVisible()
+  await expect(apply).toHaveCount(0)
+
+  stage = 'verified'
+  await page.reload()
+  const saved = page.waitForRequest(
+    (req) => req.method() === 'PUT' && req.url().endsWith('/api/rules'),
+  )
+  await apply.click()
+  expect((await saved).postDataJSON()).toEqual({ ...rules, warning: 0.5, critical: 0.6 })
+  await expect(page.getByText('监控规则已保存', { exact: true })).toBeVisible()
+
+  stage = 'legacy'
+  await page.reload()
+  const trialResponse = page.waitForResponse(
+    (res) => res.request().method() === 'POST' && res.url().endsWith('/api/experiments'),
+  )
+  await page.getByRole('button', { name: '用此阈值试跑', exact: true }).click()
+  const response = await trialResponse
+  expect(response.status()).toBe(202)
+  const trial: Experiment = await response.json()
+  expect(trial.request.rules).toMatchObject({ warning: 0.5, critical: 0.6 })
+  expect(trial.request.dataset_id).toBe('bank-reference')
+  await expect
+    .poll(async () => (await (await request.get(`/api/experiments/${trial.id}`)).json()).status)
+    .toBe('completed')
+  expect(await (await request.get('/api/rules')).json()).toEqual(rules)
+})
+
+test('展示校准缺口并从真实批次采用字段缺失率规则', async ({ page, request }) => {
+  const submitted = await request.post('/api/experiments', {
+    data: {
+      name: '真实批次校准页面测试',
+      dataset_id: 'bank-reference',
+      model_id: 'bank-logistic-v1',
+      label: 'y',
+      samples: 260,
+      scenarios: [{ id: 'miss', type: 'missing', field: 'duration', strength: 50 }],
+    },
+  })
+  expect(submitted.status()).toBe(202)
+  const { id } = await submitted.json()
+  const path = `/api/experiments/${id}`
+  await expect.poll(async () => (await (await request.get(path)).json()).status).toBe('completed')
+  const rules: Rules = await (await request.get('/api/rules')).json()
+  await page.addInitScript((currentId) => {
+    localStorage.setItem('ds-workspace-v1', JSON.stringify({ currentId }))
+  }, id)
+
+  const batches: CalibrationBatch[] = Array.from({ length: 8 }, (_, i) => ({
+    id: `batch-${i}`,
+    name: `样本批次 ${i}`,
+    datasetName: null,
+    createdAt: new Date(Date.UTC(2025, 0, i + 1)).toISOString(),
+    rows: 300,
+    f1Drop: i < 4 ? 0 : 0.08,
+  }))
+  const candidate = {
+    threshold: 0.3,
+    tp: 2,
+    fp: 0,
+    fn: 0,
+    tn: 2,
+    recall: 1,
+    precision: 1,
+    falseAlarm: 0,
+    missRate: 0,
+    f1: 1,
+  }
+  const report = {
+    rows: [candidate],
+    count: 4,
+    best: candidate,
+    candidate,
+    validation: candidate,
+    reason: null,
+  }
+  const calibration: CalibrationResult = {
+    available: true,
+    families: { missing: report },
+    missingFields: { duration: report },
+    psiPerformance: { ...report, field: 'age' },
+    screening: {
+      source: 'batches',
+      tuningSamples: 4,
+      validationSamples: 4,
+      affectedBatches: 4,
+      otherBatches: 4,
+      minScenariosPerClass: 2,
+      minRecall: 0.5,
+      maxFalseAlarm: 0.25,
+    },
+  }
+  await page.route(`**${path}/calibration-batches`, async (route) => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: batches })
+    expect(route.request().postDataJSON()).toEqual({ experiment_ids: batches.map(({ id }) => id) })
+    return route.fulfill({ json: calibration })
+  })
+  try {
+    await page.goto('/#/?tab=calibration')
+    await expect(page.getByText(/数据监控起点/)).toBeVisible()
+    await page.getByRole('button', { name: '缺失率', exact: true }).click()
+    await expect(page.getByText(/选阈组还需至少/)).toBeVisible()
+    await page.getByRole('button', { name: '真实批次校准', exact: true }).click()
+    for (const { name } of batches)
+      await page.getByRole('checkbox', { name: `选择 ${name}` }).check()
+    await expect(page.getByText(/已选 4 个 F1 下降达标、4 个未达标批次/)).toBeVisible()
+    await page.getByRole('button', { name: '评估已选批次' }).click()
+    await page.getByLabel('缺失率校准范围').selectOption('duration')
+    await expect(page.getByText('已通过留出复测', { exact: true })).toBeVisible()
+    await page.getByRole('button', { name: '采用候选阈值' }).click()
+    await expect(page.getByText('监控规则已保存', { exact: true })).toBeVisible()
+    const saved: Rules = await (await request.get('/api/rules')).json()
+    expect(saved.missing).toBe(rules.missing)
+    expect(saved.field_missing).toEqual([
+      {
+        dataset_id: 'bank-reference',
+        model_id: 'bank-logistic-v1',
+        field: 'duration',
+        threshold: 0.3,
+      },
+    ])
+    await page.getByRole('button', { name: 'PSI', exact: true }).click()
+    await expect(page.getByRole('heading', { name: '单字段 PSI 性能预警' })).toBeVisible()
+    await page.getByRole('button', { name: '采用单字段 PSI 阈值' }).click()
+    await expect
+      .poll(async () => (await (await request.get('/api/rules')).json()).psi_performance)
+      .toEqual([
+        {
+          dataset_id: 'bank-reference',
+          model_id: 'bank-logistic-v1',
+          field: 'age',
+          threshold: 0.3,
+        },
+      ])
+    await page.getByRole('link', { name: '查看监控规则', exact: true }).click()
+    await expect(page.getByRole('heading', { name: '字段缺失率规则' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: '单字段 PSI 性能预警规则' })).toBeVisible()
+    await page.getByRole('button', { name: '填入数据监控默认值' }).click()
+    await expect(page.getByLabel('默认缺失率告警阈值')).toHaveValue('0.1')
+    await page.getByRole('button', { name: '移除', exact: true }).click()
+    await page.getByRole('button', { name: '移除 PSI 性能预警', exact: true }).click()
+    await page.getByRole('button', { name: '保存规则', exact: true }).click()
+    await expect
+      .poll(async () => (await (await request.get('/api/rules')).json()).field_missing)
+      .toEqual([])
+  } finally {
+    await request.put('/api/rules', { data: rules })
+  }
 })
 
 test('ROC 悬停识别两条曲线，重合时隐藏读数', async ({ page, request }) => {
@@ -367,6 +686,69 @@ test('登记并实际校验一个本地 Python 模型适配器', async ({ page }
   ).toBeVisible()
   await expect(card).toContainText('predict_proba 可用')
   await expect(card.locator('.tag.ready')).toContainText('可用')
+})
+
+test('更换不匹配的基准后在模型页自动重新校验', async ({ page }) => {
+  const csv =
+    'delivery_days,returned\n' +
+    Array.from({ length: 60 }, (_, i) => i + ',' + Number(i > 5)).join('\n')
+  const datasetResponse = await page.request.post('/api/datasets?role=reference', {
+    multipart: {
+      file: {
+        name: 'orders_baseline.csv',
+        mimeType: 'text/csv',
+        buffer: Buffer.from(csv),
+      },
+    },
+  })
+  expect(datasetResponse.ok(), await datasetResponse.text()).toBe(true)
+  const baseline = await datasetResponse.json()
+  const modelResponse = await page.request.post('/api/models', {
+    data: {
+      name: 'Baseline Guidance Model',
+      path: resolve('tests/fixtures/baseline_adapter.py'),
+      version: '1.0.0',
+      positive_class: '1',
+      negative_class: '0',
+      consent: true,
+    },
+  })
+  expect(modelResponse.ok(), await modelResponse.text()).toBe(true)
+  const { id: modelId } = await modelResponse.json()
+  await page.goto('/#/models')
+  const modelCard = page
+    .locator('.catalog-card')
+    .filter({ has: page.getByRole('heading', { name: 'Baseline Guidance Model', exact: true }) })
+  await modelCard.getByRole('button', { name: '校验输出', exact: true }).click()
+
+  const guidance = modelCard.locator('.model-baseline-guidance')
+  await expect(modelCard.locator('.tag.error')).toContainText('校验失败', { timeout: 45000 })
+  await expect(page.locator('.toast.error')).toContainText('Bank Marketing · reference')
+  await guidance.getByText('查看缺少的输入字段', { exact: true }).click()
+  await expect(guidance.getByText('delivery_days', { exact: true })).toBeVisible()
+  await guidance.getByRole('button', { name: '选择匹配的基准数据' }).click()
+
+  const dialog = page.getByRole('dialog', { name: '配置基准数据' })
+  const picker = dialog.getByLabel('基准数据集')
+  await expect(picker).toHaveValue('bank-reference')
+  await picker.selectOption(baseline.id)
+  await dialog.getByRole('button', { name: '取消', exact: true }).click()
+  await expect(page).toHaveURL(/#\/models$/)
+  await expect(modelCard.locator('.tag.error')).toHaveText('校验失败')
+  await guidance.getByRole('button', { name: '选择匹配的基准数据' }).click()
+  await expect(picker).toHaveValue('bank-reference')
+  await picker.selectOption(baseline.id)
+  const [validation] = await Promise.all([
+    page.waitForRequest((request) =>
+      request.url().endsWith('/api/models/' + modelId + '/validate'),
+    ),
+    dialog.getByRole('button', { name: '完成配置并校验', exact: true }).click(),
+  ])
+  expect(validation.postDataJSON()).toEqual({ dataset_id: baseline.id })
+  await expect(dialog).toBeHidden()
+  await expect(page).toHaveURL(/#\/models$/)
+  await expect(modelCard.locator('.tag.ready')).toHaveText('可用')
+  await expect(guidance).toHaveCount(0)
 })
 
 test('选择并下载仅类别或支持概率的适配器模板', async ({ page }) => {

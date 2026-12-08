@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
-import { store, saveRules, notify } from '../store'
+import { defaultRules, guest, store, saveRules, notify } from '../store'
 import { download, number, percent } from '../api'
 import Icon from '../components/Icon.vue'
 const draft = reactive({ ...store.rules })
 watch(
   () => store.rules,
-  (r) => Object.assign(draft, r),
+  (r) => Object.assign(draft, { field_missing: undefined, psi_performance: undefined }, r),
   { deep: true },
 )
 const busy = ref(false),
@@ -32,15 +32,15 @@ const fields = [
   {
     key: 'pvalue' as const,
     label: 'BH 校正后 p 值阈值',
-    desc: '每次检测后，对本次所有字段的 KS / 卡方 p 值做 Benjamini–Hochberg 校正，再用校正值判断关注。0.05 是目标假发现率阈值。',
+    desc: '对本次检测中的检验 p 值做 Benjamini–Hochberg 校正。字段的校正后 p 值低于此阈值时标记“关注”。',
     min: 0.001,
     max: 0.5,
     step: 0.001,
   },
   {
     key: 'missing' as const,
-    label: '缺失率告警阈值',
-    desc: '字段缺失比例上限，0.10 表示 10%。',
+    label: '默认缺失率告警阈值',
+    desc: '没有专属规则的字段，缺失率超过此比例时触发告警。',
     min: 0,
     max: 1,
     step: 0.01,
@@ -62,7 +62,12 @@ const fields = [
     step: 0.01,
   },
 ]
+function useDefaults() {
+  const { warning, critical, pvalue, missing } = defaultRules
+  Object.assign(draft, { warning, critical, pvalue, missing })
+}
 async function save() {
+  if (guest.value) return
   busy.value = true
   error.value = ''
   try {
@@ -93,7 +98,14 @@ async function save() {
         <Icon name="download" :size="14" />
         导出 YAML
       </button>
-      <button class="btn primary" :disabled="busy || !dirty" @click="save">
+      <RouterLink
+        v-if="guest"
+        :to="{ path: '/login', query: { next: '/rules' } }"
+        class="btn primary"
+      >
+        登录后保存规则
+      </RouterLink>
+      <button v-else class="btn primary" :disabled="busy || !dirty" @click="save">
         <Icon :name="busy ? 'loader' : 'check'" :class="{ spin: busy }" :size="14" />
         保存规则
       </button>
@@ -152,7 +164,12 @@ async function save() {
             />
           </div>
         </div>
-        <button class="btn primary full mt-20" type="submit" :disabled="busy || !dirty">
+        <button
+          v-if="!guest"
+          class="btn primary full mt-20"
+          type="submit"
+          :disabled="busy || !dirty"
+        >
           保存监控规则
         </button>
       </form>
@@ -161,7 +178,6 @@ async function save() {
       <section class="panel">
         <header class="panel-head">
           <h2>当前生效规则</h2>
-          <span class="tag gray">全部字段</span>
         </header>
         <div class="panel-body">
           <div class="kv">
@@ -175,7 +191,7 @@ async function save() {
             <strong class="mono">BH p &lt; {{ store.rules.pvalue }}</strong>
           </div>
           <div class="kv">
-            <span>缺失率上限</span>
+            <span>默认缺失率上限</span>
             <strong>{{ percent(store.rules.missing) }}</strong>
           </div>
           <div class="kv">
@@ -193,10 +209,82 @@ async function save() {
         </div>
       </section>
       <section class="panel">
-        <header class="panel-head"><h2>让阈值有实验依据</h2></header>
+        <header class="panel-head"><h2>数据监控默认值</h2></header>
         <div class="panel-body">
           <p class="small muted">
-            固定阈值只是起点。在基准数据上运行多组压力场景后，使用阈值校准比较误报、漏报与召回率，再采用合适的推荐值。
+            从 PSI ≥ {{ number(defaultRules.warning, 2) }}（严重 ≥
+            {{ number(defaultRules.critical, 2) }}）、 BH p &lt; {{ defaultRules.pvalue }}、缺失率
+            &gt; {{ percent(defaultRules.missing, 0) }} 开始监控数据。 有真实标签时，F1
+            下降告警按单独的影响标准触发。
+          </p>
+          <button v-if="!guest" type="button" class="btn subtle mt-16" @click="useDefaults">
+            填入数据监控默认值
+          </button>
+        </div>
+      </section>
+      <section v-if="draft.field_missing?.length" class="panel">
+        <header class="panel-head"><h2>字段缺失率规则</h2></header>
+        <div class="panel-body">
+          <div v-for="(entry, i) in draft.field_missing" :key="i" class="kv">
+            <span>
+              <strong>{{ entry.field }}</strong>
+              <br />
+              {{
+                store.datasets.find((dataset) => dataset.id === entry.dataset_id)?.name ||
+                entry.dataset_id
+              }}
+              ·
+              {{
+                store.models.find((model) => model.id === entry.model_id)?.name || entry.model_id
+              }}
+            </span>
+            <strong>&gt; {{ percent(entry.threshold) }}</strong>
+            <button
+              v-if="!guest"
+              type="button"
+              class="btn subtle"
+              @click="draft.field_missing = draft.field_missing?.filter((_, index) => index !== i)"
+            >
+              移除
+            </button>
+          </div>
+        </div>
+      </section>
+      <section v-if="draft.psi_performance?.length" class="panel">
+        <header class="panel-head"><h2>单字段 PSI 性能预警规则</h2></header>
+        <div class="panel-body">
+          <div v-for="(entry, i) in draft.psi_performance" :key="i" class="kv">
+            <span>
+              <strong>{{ entry.field }}</strong>
+              <br />
+              {{
+                store.datasets.find((dataset) => dataset.id === entry.dataset_id)?.name ||
+                entry.dataset_id
+              }}
+              ·
+              {{
+                store.models.find((model) => model.id === entry.model_id)?.name || entry.model_id
+              }}
+            </span>
+            <strong>PSI ≥ {{ Number(entry.threshold.toPrecision(8)) }}</strong>
+            <button
+              v-if="!guest"
+              type="button"
+              class="btn subtle"
+              @click="
+                draft.psi_performance = draft.psi_performance?.filter((_, index) => index !== i)
+              "
+            >
+              移除 PSI 性能预警
+            </button>
+          </div>
+        </div>
+      </section>
+      <section class="panel">
+        <header class="panel-head"><h2>为你的模型校准阈值</h2></header>
+        <div class="panel-body">
+          <p class="small muted">
+            用带标签的真实批次或压力测试选阈并复测。通过复测的候选会显示检出和告警表现，可手动采用。
           </p>
           <RouterLink :to="{ path: '/', query: { tab: 'calibration' } }" class="btn subtle mt-16">
             <Icon name="target" :size="14" />

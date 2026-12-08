@@ -98,14 +98,20 @@ def compatible_python(target, progress, cancelled):
 
 
 class Worker:
-    def __init__(self, executable, model, cancelled, isolated=False):
+    def __init__(self, executable, model, cancelled, isolated=False, timeout=180):
         arguments = [str(executable), *(['-E'] if isolated else []), str(WORKER),
                      model['path'], model['kind'], model['positiveClass'], model['negativeClass']]
+        env = None
+        if model['kind'] in ('onnx', 'onnx-inspect'):
+            env = {**os.environ, 'OPENBLAS_NUM_THREADS': '1', 'OMP_NUM_THREADS': '1', 'MKL_NUM_THREADS': '1'}
         self.process = subprocess.Popen(arguments, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                        stderr=subprocess.DEVNULL)
+                                        stderr=subprocess.DEVNULL, env=env)
         self.cancelled = cancelled
+        self.timeout = timeout
         self.responses = Queue()
         Thread(target=self.read, daemon=True).start()
+        if model['kind'] == 'onnx':
+            Thread(target=self.send, args=(model['onnxMapping'],), daemon=True).start()
 
     def read(self):
         try:
@@ -122,7 +128,7 @@ class Worker:
             self.responses.put(('error', '无法向模型进程传送预测数据。'))
 
     def receive(self):
-        deadline = time.monotonic() + 180
+        deadline = time.monotonic() + self.timeout
         while True:
             check_cancelled(self.cancelled)
             if time.monotonic() >= deadline:

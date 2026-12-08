@@ -35,9 +35,9 @@ export interface Model {
   id: string
   name: string
   version: string
-  kind: 'builtin' | 'adapter' | 'joblib'
+  kind: 'builtin' | 'adapter' | 'joblib' | 'onnx'
   algorithm: string
-  path: string
+  path?: string
   filename?: string
   runtime?: { sklearnVersion: string; isolated: boolean }
   status: 'ready' | 'unvalidated' | 'error'
@@ -48,16 +48,55 @@ export interface Model {
   trainRows?: number
   createdAt: string
   lastValidation?: { ok: boolean; at: string; rows?: number; error?: string }
+  onnx?: {
+    inputs: { name: string; type: string; width: number }[]
+    outputs: { name: string; kind: 'class' | 'probability_vector' | 'probability_matrix' | 'probability_map' }[]
+  }
+  onnxMapping?: OnnxMapping
+}
+export interface OnnxMapping {
+  inputs: Record<string, string[]>
+  fill: Record<string, string>
+  class_output: string
+  probability_output: string | null
+  probability_column: 0 | 1 | null
+}
+export interface PredictionTable {
+  id: string
+  name: string
+  rows: number
+  columns: string[]
+}
+export interface PredictionBatch {
+  table_id: string
+  data_id_column: string
+  prediction_id_column: string
+  class_column: string
+  probability_column: string | null
+}
+export interface ImportedPredictions {
+  reference: PredictionBatch
+  current: PredictionBatch
+  positive_class: string
+  negative_class: string
 }
 export interface Rules {
   warning: number
   critical: number
   pvalue: number
   missing: number
+  field_missing?: ScopedFieldThreshold[]
+  psi_performance?: ScopedFieldThreshold[]
   prediction_change: number
   impact: number
   window: '15m' | '1h' | '6h' | '24h'
   min_samples: number
+}
+export interface ScopedFieldThreshold {
+  dataset_id: string
+  model_id: string
+  field: string
+  threshold: number
 }
 export type ScenarioType = 'mean_shift' | 'variance' | 'categorical' | 'missing' | 'outlier'
 export interface Scenario {
@@ -74,6 +113,7 @@ export interface RunRequest {
   mode?: 'stress' | 'compare'
   current_dataset_id?: string | null
   current_label?: string | null
+  predictions?: ImportedPredictions | null
   model_id: string | null
   label: string | null
   seed: number
@@ -107,6 +147,7 @@ export interface Detection {
   pvalue: number | null
   adjustedPvalue?: number | null
   missing: number
+  missingThreshold?: number
   referenceMissing: number
   risk: 'critical' | 'warning' | 'stable'
   distribution: { labels: string[]; reference: number[]; current: number[]; psi: number }
@@ -125,6 +166,7 @@ export interface ScenarioResult {
   maxMissing: number
   f1Drop: number | null
   impacted: boolean | null
+  psiPerformance?: { field: string; threshold: number; psi: number; triggered: boolean } | null
 }
 export interface CalibrationRow {
   threshold: number
@@ -132,15 +174,17 @@ export interface CalibrationRow {
   fp: number
   fn: number
   tn: number
-  recall: number
-  precision: number
-  falseAlarm: number
-  missRate: number
-  f1: number
+  recall: number | null
+  precision: number | null
+  falseAlarm: number | null
+  missRate: number | null
+  f1: number | null
 }
 export interface Family {
   rows: CalibrationRow[]
   best: CalibrationRow | null
+  candidate?: CalibrationRow | null
+  validation?: CalibrationRow | null
   count: number
   reason: string | null
 }
@@ -149,7 +193,7 @@ export interface Result {
   baseline: Evaluation | null
   pvalueCorrection?: 'benjamini-hochberg'
   scenarios: ScenarioResult[]
-  calibration: { available: boolean; reason?: string; families: Record<string, Family> }
+  calibration: CalibrationResult
   duration: number
   rows: number
   currentRows?: number
@@ -157,6 +201,31 @@ export interface Result {
   ignoredFields?: string[]
   fields: number
   assumption: string
+}
+export interface CalibrationResult {
+  available: boolean
+  reason?: string
+  families: Record<string, Family>
+  missingFields?: Record<string, Family>
+  psiPerformance?: (Family & { field: string }) | null
+  screening?: {
+    minScenariosPerClass: number
+    minRecall: number
+    maxFalseAlarm: number
+    tuningSamples: number | null
+    validationSamples: number | null
+    source?: 'batches'
+    affectedBatches?: number
+    otherBatches?: number
+  }
+}
+export interface CalibrationBatch {
+  id: string
+  name: string
+  datasetName: string | null
+  createdAt: string
+  rows: number
+  f1Drop: number
 }
 export interface Experiment {
   id: string

@@ -317,7 +317,15 @@ function toggleField(name: string) {
                           </div>
                           <div class="kv">
                             <dt>{{ currentLabel }}缺失率</dt>
-                            <dd>{{ percent(field.missing) }}</dd>
+                            <dd>{{ percent(field.missing, 4).replace(/\.?0+%$/, '%') }}</dd>
+                          </div>
+                          <div v-if="field.missingThreshold !== undefined" class="kv">
+                            <dt>缺失率规则</dt>
+                            <dd>
+                              &gt;
+                              {{ percent(field.missingThreshold, 4).replace(/\.?0+%$/, '%') }} ·
+                              {{ field.missing > field.missingThreshold ? '已触发' : '未触发' }}
+                            </dd>
                           </div>
                         </dl>
                         <p v-if="pvalueCorrection" class="small muted drift-pvalue-note">

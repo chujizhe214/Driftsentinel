@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import type { Dataset, DatasetRole } from '../types'
 import { api, number, percent, date, download } from '../api'
 import {
@@ -11,9 +12,12 @@ import {
   selectDataset,
   selectCurrentDataset,
   notify,
+  guest,
+  online,
 } from '../store'
 import Icon from '../components/Icon.vue'
 import Modal from '../components/Modal.vue'
+const router = useRouter()
 const search = ref(''),
   uploading = ref(false),
   drag = ref(false),
@@ -48,7 +52,12 @@ const filtered = computed(() =>
   scopedDatasets.value.filter((item) => item.name.toLowerCase().includes(query.value)),
 )
 const detail = computed(() => store.datasets.find((d) => d.id === detailId.value))
+const editable = computed(() => !online.value || detail.value?.id !== 'bank-reference')
 function openImport() {
+  if (guest.value) {
+    void router.push({ path: '/login', query: { next: '/datasets' } })
+    return
+  }
   importing.value = true
   importError.value = ''
   importRole.value =
@@ -171,7 +180,7 @@ async function remove() {
     </div>
     <button class="btn primary" @click="openImport">
       <Icon name="upload" :size="14" />
-      导入 CSV
+      {{ guest ? '登录后导入 CSV' : '导入 CSV' }}
     </button>
   </div>
   <div
@@ -403,7 +412,7 @@ async function remove() {
         <small>重复行</small>
       </div>
     </div>
-    <div class="grid three mb-20 dataset-settings">
+    <div v-if="editable" class="grid three mb-20 dataset-settings">
       <div class="form-field">
         <label for="dataset-role">数据集用途</label>
         <select
@@ -493,7 +502,12 @@ async function remove() {
         <Icon name="download" :size="13" />
         下载 CSV
       </button>
-      <button class="btn primary" :disabled="saving || !editName.trim()" @click="save">
+      <button
+        v-if="editable"
+        class="btn primary"
+        :disabled="saving || !editName.trim()"
+        @click="save"
+      >
         <Icon name="check" :size="13" />
         保存设置
       </button>

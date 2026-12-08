@@ -1,0 +1,3774 @@
+{
+  "cases": 46,
+  "results": {
+    "unchanged": {
+      "rows": [
+        27010,
+        27010
+      ],
+      "threshold": 0.1,
+      "isolated": [
+        "distance"
+      ],
+      "missingHits": [],
+      "f1": [
+        0.30522191534459503,
+        0.30522191534459503
+      ],
+      "f1Drop": 0.0,
+      "fields": {
+        "carrier": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "origin": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "dest": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "distance": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "weekday": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_dep_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_arr_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        }
+      },
+      "warnings": []
+    },
+    "10pct-boundary-2431": {
+      "rows": [
+        27010,
+        27010
+      ],
+      "threshold": 0.1,
+      "isolated": [
+        "distance"
+      ],
+      "missingHits": [],
+      "f1": [
+        0.30522191534459503,
+        0.30497592295345105
+      ],
+      "f1Drop": 0.00024599239114397875,
+      "fields": {
+        "distance": {
+          "referenceCount": 0,
+          "currentCount": 2431,
+          "referenceRate": 0.0,
+          "currentRate": 0.09000370233246946,
+          "risk": "stable",
+          "psi": 1.0352152395693017,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "carrier": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "origin": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "dest": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "weekday": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_dep_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_arr_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        }
+      },
+      "warnings": []
+    },
+    "10pct-boundary-2700": {
+      "rows": [
+        27010,
+        27010
+      ],
+      "threshold": 0.1,
+      "isolated": [
+        "distance"
+      ],
+      "missingHits": [],
+      "f1": [
+        0.30522191534459503,
+        0.3049563430919363
+      ],
+      "f1Drop": 0.000265572252658719,
+      "fields": {
+        "distance": {
+          "referenceCount": 0,
+          "currentCount": 2700,
+          "referenceRate": 0.0,
+          "currentRate": 0.09996297667530545,
+          "risk": "stable",
+          "psi": 1.1613601533032751,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "carrier": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "origin": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "dest": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "weekday": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_dep_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_arr_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        }
+      },
+      "warnings": []
+    },
+    "10pct-boundary-2701": {
+      "rows": [
+        27010,
+        27010
+      ],
+      "threshold": 0.1,
+      "isolated": [
+        "distance"
+      ],
+      "missingHits": [],
+      "f1": [
+        0.30522191534459503,
+        0.3049563430919363
+      ],
+      "f1Drop": 0.000265572252658719,
+      "fields": {
+        "distance": {
+          "referenceCount": 0,
+          "currentCount": 2701,
+          "referenceRate": 0.0,
+          "currentRate": 0.1,
+          "risk": "stable",
+          "psi": 1.1618317092750718,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "carrier": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "origin": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "dest": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "weekday": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_dep_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_arr_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        }
+      },
+      "warnings": []
+    },
+    "10pct-boundary-2702": {
+      "rows": [
+        27010,
+        27010
+      ],
+      "threshold": 0.1,
+      "isolated": [
+        "distance"
+      ],
+      "missingHits": [
+        "distance"
+      ],
+      "f1": [
+        0.30522191534459503,
+        0.3049563430919363
+      ],
+      "f1Drop": 0.000265572252658719,
+      "fields": {
+        "distance": {
+          "referenceCount": 0,
+          "currentCount": 2702,
+          "referenceRate": 0.0,
+          "currentRate": 0.10003702332469455,
+          "risk": "warning",
+          "psi": 1.162302566112768,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": true
+        },
+        "carrier": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "origin": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "dest": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "weekday": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_dep_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_arr_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        }
+      },
+      "warnings": []
+    },
+    "10pct-boundary-2971": {
+      "rows": [
+        27010,
+        27010
+      ],
+      "threshold": 0.1,
+      "isolated": [
+        "distance"
+      ],
+      "missingHits": [
+        "distance"
+      ],
+      "f1": [
+        0.30522191534459503,
+        0.3049563430919363
+      ],
+      "f1Drop": 0.000265572252658719,
+      "fields": {
+        "distance": {
+          "referenceCount": 0,
+          "currentCount": 2971,
+          "referenceRate": 0.0,
+          "currentRate": 0.10999629766753054,
+          "risk": "warning",
+          "psi": 1.2896802791938287,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": true
+        },
+        "carrier": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "origin": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "dest": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "weekday": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_dep_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_arr_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        }
+      },
+      "warnings": []
+    },
+    "10pct-default-2700": {
+      "rows": [
+        27010,
+        27010
+      ],
+      "threshold": 0.1,
+      "isolated": [],
+      "missingHits": [],
+      "f1": [
+        0.30522191534459503,
+        0.3049563430919363
+      ],
+      "f1Drop": 0.000265572252658719,
+      "fields": {
+        "distance": {
+          "referenceCount": 0,
+          "currentCount": 2700,
+          "referenceRate": 0.0,
+          "currentRate": 0.09996297667530545,
+          "risk": "critical",
+          "psi": 1.1613601533032751,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "carrier": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "origin": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "dest": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "weekday": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_dep_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_arr_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        }
+      },
+      "warnings": []
+    },
+    "10pct-default-2701": {
+      "rows": [
+        27010,
+        27010
+      ],
+      "threshold": 0.1,
+      "isolated": [],
+      "missingHits": [],
+      "f1": [
+        0.30522191534459503,
+        0.3049563430919363
+      ],
+      "f1Drop": 0.000265572252658719,
+      "fields": {
+        "distance": {
+          "referenceCount": 0,
+          "currentCount": 2701,
+          "referenceRate": 0.0,
+          "currentRate": 0.1,
+          "risk": "critical",
+          "psi": 1.1618317092750718,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "carrier": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "origin": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "dest": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "weekday": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_dep_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_arr_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        }
+      },
+      "warnings": []
+    },
+    "10pct-default-2702": {
+      "rows": [
+        27010,
+        27010
+      ],
+      "threshold": 0.1,
+      "isolated": [],
+      "missingHits": [
+        "distance"
+      ],
+      "f1": [
+        0.30522191534459503,
+        0.3049563430919363
+      ],
+      "f1Drop": 0.000265572252658719,
+      "fields": {
+        "distance": {
+          "referenceCount": 0,
+          "currentCount": 2702,
+          "referenceRate": 0.0,
+          "currentRate": 0.10003702332469455,
+          "risk": "critical",
+          "psi": 1.162302566112768,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": true
+        },
+        "carrier": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "origin": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "dest": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "weekday": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_dep_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_arr_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        }
+      },
+      "warnings": []
+    },
+    "custom-0-0": {
+      "rows": [
+        27010,
+        27010
+      ],
+      "threshold": 0,
+      "isolated": [
+        "distance"
+      ],
+      "missingHits": [],
+      "f1": [
+        0.30522191534459503,
+        0.30522191534459503
+      ],
+      "f1Drop": 0.0,
+      "fields": {
+        "carrier": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "origin": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "dest": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "distance": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "weekday": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_dep_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_arr_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        }
+      },
+      "warnings": []
+    },
+    "custom-0-1": {
+      "rows": [
+        27010,
+        27010
+      ],
+      "threshold": 0,
+      "isolated": [
+        "distance"
+      ],
+      "missingHits": [
+        "distance"
+      ],
+      "f1": [
+        0.30522191534459503,
+        0.30522191534459503
+      ],
+      "f1Drop": 0.0,
+      "fields": {
+        "distance": {
+          "referenceCount": 0,
+          "currentCount": 1,
+          "referenceRate": 0.0,
+          "currentRate": 3.702332469455757e-05,
+          "risk": "warning",
+          "psi": 0.00013011539865834116,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": true
+        },
+        "carrier": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "origin": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "dest": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "weekday": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_dep_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_arr_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        }
+      },
+      "warnings": []
+    },
+    "custom-0.2-5402": {
+      "rows": [
+        27010,
+        27010
+      ],
+      "threshold": 0.2,
+      "isolated": [
+        "distance"
+      ],
+      "missingHits": [],
+      "f1": [
+        0.30522191534459503,
+        0.30476924064445726
+      ],
+      "f1Drop": 0.00045267470013776734,
+      "fields": {
+        "distance": {
+          "referenceCount": 0,
+          "currentCount": 5402,
+          "referenceRate": 0.0,
+          "currentRate": 0.2,
+          "risk": "stable",
+          "psi": 2.4859079622732,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "carrier": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "origin": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "dest": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "weekday": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_dep_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_arr_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        }
+      },
+      "warnings": []
+    },
+    "custom-0.2-5403": {
+      "rows": [
+        27010,
+        27010
+      ],
+      "threshold": 0.2,
+      "isolated": [
+        "distance"
+      ],
+      "missingHits": [
+        "distance"
+      ],
+      "f1": [
+        0.30522191534459503,
+        0.30476924064445726
+      ],
+      "f1Drop": 0.00045267470013776734,
+      "fields": {
+        "distance": {
+          "referenceCount": 0,
+          "currentCount": 5403,
+          "referenceRate": 0.0,
+          "currentRate": 0.20003702332469456,
+          "risk": "warning",
+          "psi": 2.486413477195376,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": true
+        },
+        "carrier": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "origin": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "dest": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "weekday": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_dep_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_arr_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        }
+      },
+      "warnings": []
+    },
+    "same-reference-and-current-2701": {
+      "rows": [
+        27010,
+        27010
+      ],
+      "threshold": 0.1,
+      "isolated": [
+        "distance"
+      ],
+      "missingHits": [],
+      "f1": [
+        0.3049563430919363,
+        0.3049563430919363
+      ],
+      "f1Drop": 0.0,
+      "fields": {
+        "carrier": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "origin": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "dest": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "distance": {
+          "referenceCount": 2701,
+          "currentCount": 2701,
+          "referenceRate": 0.1,
+          "currentRate": 0.1,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "weekday": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_dep_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_arr_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        }
+      },
+      "warnings": []
+    },
+    "same-reference-and-current-2702": {
+      "rows": [
+        27010,
+        27010
+      ],
+      "threshold": 0.1,
+      "isolated": [
+        "distance"
+      ],
+      "missingHits": [
+        "distance"
+      ],
+      "f1": [
+        0.3049563430919363,
+        0.3049563430919363
+      ],
+      "f1Drop": 0.0,
+      "fields": {
+        "carrier": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "origin": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "dest": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "distance": {
+          "referenceCount": 2702,
+          "currentCount": 2702,
+          "referenceRate": 0.10003702332469455,
+          "currentRate": 0.10003702332469455,
+          "risk": "warning",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": true
+        },
+        "weekday": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_dep_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_arr_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        }
+      },
+      "warnings": []
+    },
+    "same-reference-and-current-27010": {
+      "rows": [
+        27010,
+        27010
+      ],
+      "threshold": 0.1,
+      "isolated": [
+        "distance"
+      ],
+      "missingHits": [
+        "distance"
+      ],
+      "f1": [
+        0.30365019497538837,
+        0.30365019497538837
+      ],
+      "f1Drop": 0.0,
+      "fields": {
+        "carrier": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "origin": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "dest": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "distance": {
+          "referenceCount": 27010,
+          "currentCount": 27010,
+          "referenceRate": 1.0,
+          "currentRate": 1.0,
+          "risk": "warning",
+          "psi": 0.0,
+          "adjustedPvalue": null,
+          "missingRuleHit": true
+        },
+        "weekday": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_dep_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_arr_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        }
+      },
+      "warnings": []
+    },
+    "100pct-equals-100pct-threshold": {
+      "rows": [
+        27010,
+        27010
+      ],
+      "threshold": 1.0,
+      "isolated": [
+        "distance"
+      ],
+      "missingHits": [],
+      "f1": [
+        0.30365019497538837,
+        0.30365019497538837
+      ],
+      "f1Drop": 0.0,
+      "fields": {
+        "carrier": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "origin": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "dest": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "distance": {
+          "referenceCount": 27010,
+          "currentCount": 27010,
+          "referenceRate": 1.0,
+          "currentRate": 1.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": null,
+          "missingRuleHit": false
+        },
+        "weekday": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_dep_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_arr_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        }
+      },
+      "warnings": []
+    },
+    "reference-30pct-current-11pct": {
+      "rows": [
+        27010,
+        27010
+      ],
+      "threshold": 0.1,
+      "isolated": [],
+      "missingHits": [
+        "distance"
+      ],
+      "f1": [
+        0.30440638830094285,
+        0.3049563430919363
+      ],
+      "f1Drop": -0.0005499547909934566,
+      "fields": {
+        "distance": {
+          "referenceCount": 8103,
+          "currentCount": 2971,
+          "referenceRate": 0.3,
+          "currentRate": 0.10999629766753054,
+          "risk": "warning",
+          "psi": 0.2364050752989073,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": true
+        },
+        "carrier": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "origin": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "dest": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "weekday": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_dep_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_arr_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        }
+      },
+      "warnings": []
+    },
+    "reference-30pct-current-9pct": {
+      "rows": [
+        27010,
+        27010
+      ],
+      "threshold": 0.1,
+      "isolated": [],
+      "missingHits": [],
+      "f1": [
+        0.30440638830094285,
+        0.30497592295345105
+      ],
+      "f1Drop": -0.0005695346525081968,
+      "fields": {
+        "distance": {
+          "referenceCount": 8103,
+          "currentCount": 2431,
+          "referenceRate": 0.3,
+          "currentRate": 0.09000370233246946,
+          "risk": "critical",
+          "psi": 0.308049670523277,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "carrier": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "origin": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "dest": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "weekday": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_dep_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_arr_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        }
+      },
+      "warnings": []
+    },
+    "reference-all-missing-recovers": {
+      "rows": [
+        27010,
+        27010
+      ],
+      "threshold": 0.1,
+      "isolated": [],
+      "missingHits": [],
+      "f1": [
+        0.30365019497538837,
+        0.30522191534459503
+      ],
+      "f1Drop": -0.001571720369206664,
+      "fields": {
+        "distance": {
+          "referenceCount": 27010,
+          "currentCount": 0,
+          "referenceRate": 1.0,
+          "currentRate": 0.0,
+          "risk": "critical",
+          "psi": 26.40009494871854,
+          "adjustedPvalue": 0.0,
+          "missingRuleHit": false
+        },
+        "carrier": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "origin": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "dest": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "weekday": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_dep_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_arr_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        }
+      },
+      "warnings": []
+    },
+    "distance-random-50pct": {
+      "rows": [
+        27010,
+        27010
+      ],
+      "threshold": 0.1,
+      "isolated": [],
+      "missingHits": [
+        "distance"
+      ],
+      "f1": [
+        0.30522191534459503,
+        0.30437011405869535
+      ],
+      "f1Drop": 0.0008518012858996782,
+      "fields": {
+        "distance": {
+          "referenceCount": 0,
+          "currentCount": 13505,
+          "referenceRate": 0.0,
+          "currentRate": 0.5,
+          "risk": "critical",
+          "psi": 6.907842387735121,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": true
+        },
+        "carrier": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "origin": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "dest": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "weekday": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_dep_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_arr_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        }
+      },
+      "warnings": []
+    },
+    "distance-one-valid-numeric": {
+      "rows": [
+        27010,
+        27010
+      ],
+      "threshold": 0.1,
+      "isolated": [],
+      "missingHits": [
+        "distance"
+      ],
+      "f1": [
+        0.30522191534459503,
+        0.30365019497538837
+      ],
+      "f1Drop": 0.001571720369206664,
+      "fields": {
+        "distance": {
+          "referenceCount": 0,
+          "currentCount": 27009,
+          "referenceRate": 0.0,
+          "currentRate": 0.9999629766753054,
+          "risk": "critical",
+          "psi": 24.949986384641306,
+          "adjustedPvalue": null,
+          "missingRuleHit": true
+        },
+        "carrier": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "origin": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "dest": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "weekday": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_dep_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_arr_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        }
+      },
+      "warnings": []
+    },
+    "distance-entirely-missing": {
+      "rows": [
+        27010,
+        27010
+      ],
+      "threshold": 0.1,
+      "isolated": [],
+      "missingHits": [
+        "distance"
+      ],
+      "f1": [
+        0.30522191534459503,
+        0.30365019497538837
+      ],
+      "f1Drop": 0.001571720369206664,
+      "fields": {
+        "distance": {
+          "referenceCount": 0,
+          "currentCount": 27010,
+          "referenceRate": 0.0,
+          "currentRate": 1.0,
+          "risk": "critical",
+          "psi": 25.331079139487706,
+          "adjustedPvalue": null,
+          "missingRuleHit": true
+        },
+        "carrier": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "origin": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "dest": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "weekday": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_dep_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_arr_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        }
+      },
+      "warnings": []
+    },
+    "category-same-reference-10pct": {
+      "rows": [
+        27010,
+        27010
+      ],
+      "threshold": 0.1,
+      "isolated": [
+        "carrier"
+      ],
+      "missingHits": [],
+      "f1": [
+        0.30442756091171075,
+        0.30442756091171075
+      ],
+      "f1Drop": 0.0,
+      "fields": {
+        "carrier": {
+          "referenceCount": 2701,
+          "currentCount": 2701,
+          "referenceRate": 0.1,
+          "currentRate": 0.1,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "origin": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "dest": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "distance": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "weekday": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_dep_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_arr_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        }
+      },
+      "warnings": []
+    },
+    "category-entirely-missing": {
+      "rows": [
+        27010,
+        27010
+      ],
+      "threshold": 0.1,
+      "isolated": [],
+      "missingHits": [
+        "carrier"
+      ],
+      "f1": [
+        0.30522191534459503,
+        0.29950834206496335
+      ],
+      "f1Drop": 0.0057135732796316785,
+      "fields": {
+        "carrier": {
+          "referenceCount": 0,
+          "currentCount": 27010,
+          "referenceRate": 0.0,
+          "currentRate": 1.0,
+          "risk": "critical",
+          "psi": 25.431930738425372,
+          "adjustedPvalue": 0.0,
+          "missingRuleHit": true
+        },
+        "origin": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "dest": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "distance": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "weekday": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_dep_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_arr_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        }
+      },
+      "warnings": []
+    },
+    "all-model-inputs-missing": {
+      "rows": [
+        27010,
+        27010
+      ],
+      "threshold": 0.1,
+      "isolated": [],
+      "missingHits": [
+        "origin",
+        "dest",
+        "weekday",
+        "carrier",
+        "distance",
+        "sched_dep_time_minutes",
+        "sched_arr_time_minutes"
+      ],
+      "f1": [
+        0.30522191534459503,
+        0.2412502034836399
+      ],
+      "f1Drop": 0.06397171186095513,
+      "fields": {
+        "origin": {
+          "referenceCount": 0,
+          "currentCount": 27010,
+          "referenceRate": 0.0,
+          "currentRate": 1.0,
+          "risk": "critical",
+          "psi": 26.532702327938324,
+          "adjustedPvalue": 0.0,
+          "missingRuleHit": true
+        },
+        "dest": {
+          "referenceCount": 0,
+          "currentCount": 27010,
+          "referenceRate": 0.0,
+          "currentRate": 1.0,
+          "risk": "critical",
+          "psi": 25.777279718711682,
+          "adjustedPvalue": 0.0,
+          "missingRuleHit": true
+        },
+        "weekday": {
+          "referenceCount": 0,
+          "currentCount": 27010,
+          "referenceRate": 0.0,
+          "currentRate": 1.0,
+          "risk": "critical",
+          "psi": 25.69665277948301,
+          "adjustedPvalue": 0.0,
+          "missingRuleHit": true
+        },
+        "carrier": {
+          "referenceCount": 0,
+          "currentCount": 27010,
+          "referenceRate": 0.0,
+          "currentRate": 1.0,
+          "risk": "critical",
+          "psi": 25.431930738425372,
+          "adjustedPvalue": 0.0,
+          "missingRuleHit": true
+        },
+        "distance": {
+          "referenceCount": 0,
+          "currentCount": 27010,
+          "referenceRate": 0.0,
+          "currentRate": 1.0,
+          "risk": "critical",
+          "psi": 25.331079139487706,
+          "adjustedPvalue": null,
+          "missingRuleHit": true
+        },
+        "sched_dep_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 27010,
+          "referenceRate": 0.0,
+          "currentRate": 1.0,
+          "risk": "critical",
+          "psi": 25.3287004488108,
+          "adjustedPvalue": null,
+          "missingRuleHit": true
+        },
+        "sched_arr_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 27010,
+          "referenceRate": 0.0,
+          "currentRate": 1.0,
+          "risk": "critical",
+          "psi": 25.328186426258547,
+          "adjustedPvalue": null,
+          "missingRuleHit": true
+        }
+      },
+      "warnings": []
+    },
+    "multiple-fields-11-and-50pct": {
+      "rows": [
+        27010,
+        27010
+      ],
+      "threshold": 0.1,
+      "isolated": [],
+      "missingHits": [
+        "sched_dep_time_minutes",
+        "carrier",
+        "distance"
+      ],
+      "f1": [
+        0.30522191534459503,
+        0.27856088065512147
+      ],
+      "f1Drop": 0.02666103468947356,
+      "fields": {
+        "sched_dep_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 13505,
+          "referenceRate": 0.0,
+          "currentRate": 0.5,
+          "risk": "critical",
+          "psi": 6.907861181667252,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": true
+        },
+        "carrier": {
+          "referenceCount": 0,
+          "currentCount": 2971,
+          "referenceRate": 0.0,
+          "currentRate": 0.10999629766753054,
+          "risk": "critical",
+          "psi": 1.2897373749522896,
+          "adjustedPvalue": 0.0,
+          "missingRuleHit": true
+        },
+        "distance": {
+          "referenceCount": 0,
+          "currentCount": 2971,
+          "referenceRate": 0.0,
+          "currentRate": 0.10999629766753054,
+          "risk": "critical",
+          "psi": 1.2896802791938287,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": true
+        },
+        "origin": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "dest": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "weekday": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_arr_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        }
+      },
+      "warnings": []
+    },
+    "distance-30pct-random-7": {
+      "rows": [
+        27010,
+        27010
+      ],
+      "threshold": 0.1,
+      "isolated": [],
+      "missingHits": [
+        "distance"
+      ],
+      "f1": [
+        0.30522191534459503,
+        0.3052064631956912
+      ],
+      "f1Drop": 1.5452148903805085e-05,
+      "fields": {
+        "distance": {
+          "referenceCount": 0,
+          "currentCount": 8103,
+          "referenceRate": 0.0,
+          "currentRate": 0.3,
+          "risk": "critical",
+          "psi": 3.890589246895532,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": true
+        },
+        "carrier": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "origin": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "dest": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "weekday": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_dep_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_arr_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        }
+      },
+      "warnings": []
+    },
+    "distance-30pct-random-13": {
+      "rows": [
+        27010,
+        27010
+      ],
+      "threshold": 0.1,
+      "isolated": [],
+      "missingHits": [
+        "distance"
+      ],
+      "f1": [
+        0.30522191534459503,
+        0.30474967907573813
+      ],
+      "f1Drop": 0.00047223626885689596,
+      "fields": {
+        "distance": {
+          "referenceCount": 0,
+          "currentCount": 8103,
+          "referenceRate": 0.0,
+          "currentRate": 0.3,
+          "risk": "critical",
+          "psi": 3.890610690608197,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": true
+        },
+        "carrier": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "origin": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "dest": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "weekday": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_dep_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_arr_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        }
+      },
+      "warnings": []
+    },
+    "distance-30pct-random-42": {
+      "rows": [
+        27010,
+        27010
+      ],
+      "threshold": 0.1,
+      "isolated": [],
+      "missingHits": [
+        "distance"
+      ],
+      "f1": [
+        0.30522191534459503,
+        0.30514776588242837
+      ],
+      "f1Drop": 7.414946216666163e-05,
+      "fields": {
+        "distance": {
+          "referenceCount": 0,
+          "currentCount": 8103,
+          "referenceRate": 0.0,
+          "currentRate": 0.3,
+          "risk": "critical",
+          "psi": 3.8906178527155055,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": true
+        },
+        "carrier": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "origin": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "dest": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "weekday": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_dep_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_arr_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        }
+      },
+      "warnings": []
+    },
+    "distance-30pct-random-71": {
+      "rows": [
+        27010,
+        27010
+      ],
+      "threshold": 0.1,
+      "isolated": [],
+      "missingHits": [
+        "distance"
+      ],
+      "f1": [
+        0.30522191534459503,
+        0.3046408626997882
+      ],
+      "f1Drop": 0.0005810526448068454,
+      "fields": {
+        "distance": {
+          "referenceCount": 0,
+          "currentCount": 8103,
+          "referenceRate": 0.0,
+          "currentRate": 0.3,
+          "risk": "critical",
+          "psi": 3.8905978301505457,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": true
+        },
+        "carrier": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "origin": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "dest": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "weekday": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_dep_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_arr_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        }
+      },
+      "warnings": []
+    },
+    "distance-30pct-random-123": {
+      "rows": [
+        27010,
+        27010
+      ],
+      "threshold": 0.1,
+      "isolated": [],
+      "missingHits": [
+        "distance"
+      ],
+      "f1": [
+        0.30522191534459503,
+        0.30508909114216126
+      ],
+      "f1Drop": 0.0001328242024337678,
+      "fields": {
+        "distance": {
+          "referenceCount": 0,
+          "currentCount": 8103,
+          "referenceRate": 0.0,
+          "currentRate": 0.3,
+          "risk": "critical",
+          "psi": 3.8904977087114245,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": true
+        },
+        "carrier": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "origin": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "dest": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "weekday": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_dep_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_arr_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        }
+      },
+      "warnings": []
+    },
+    "distance-30pct-shortest": {
+      "rows": [
+        27010,
+        27010
+      ],
+      "threshold": 0.1,
+      "isolated": [],
+      "missingHits": [
+        "distance"
+      ],
+      "f1": [
+        0.30522191534459503,
+        0.30481834578716827
+      ],
+      "f1Drop": 0.0004035695574267639,
+      "fields": {
+        "distance": {
+          "referenceCount": 0,
+          "currentCount": 8103,
+          "referenceRate": 0.0,
+          "currentRate": 0.3,
+          "risk": "critical",
+          "psi": 7.051234831229284,
+          "adjustedPvalue": 0.0,
+          "missingRuleHit": true
+        },
+        "carrier": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "origin": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "dest": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "weekday": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_dep_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_arr_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        }
+      },
+      "warnings": []
+    },
+    "distance-30pct-longest": {
+      "rows": [
+        27010,
+        27010
+      ],
+      "threshold": 0.1,
+      "isolated": [],
+      "missingHits": [
+        "distance"
+      ],
+      "f1": [
+        0.30522191534459503,
+        0.30448901623686725
+      ],
+      "f1Drop": 0.0007328991077277802,
+      "fields": {
+        "distance": {
+          "referenceCount": 0,
+          "currentCount": 8103,
+          "referenceRate": 0.0,
+          "currentRate": 0.3,
+          "risk": "critical",
+          "psi": 6.3918692356677065,
+          "adjustedPvalue": 0.0,
+          "missingRuleHit": true
+        },
+        "carrier": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "origin": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "dest": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "weekday": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_dep_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_arr_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        }
+      },
+      "warnings": []
+    },
+    "distance-11pct-carrier-UA": {
+      "rows": [
+        27010,
+        27010
+      ],
+      "threshold": 0.1,
+      "isolated": [],
+      "missingHits": [
+        "distance"
+      ],
+      "f1": [
+        0.30522191534459503,
+        0.30501955253541896
+      ],
+      "f1Drop": 0.00020236280917607097,
+      "fields": {
+        "distance": {
+          "referenceCount": 0,
+          "currentCount": 2971,
+          "referenceRate": 0.0,
+          "currentRate": 0.10999629766753054,
+          "risk": "critical",
+          "psi": 1.2974789934688555,
+          "adjustedPvalue": 3.2355666567783393e-20,
+          "missingRuleHit": true
+        },
+        "carrier": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "origin": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "dest": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "weekday": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_dep_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_arr_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        }
+      },
+      "warnings": []
+    },
+    "departure-time-30pct-earliest": {
+      "rows": [
+        27010,
+        27010
+      ],
+      "threshold": 0.1,
+      "isolated": [],
+      "missingHits": [
+        "sched_dep_time_minutes"
+      ],
+      "f1": [
+        0.30522191534459503,
+        0.28529007423700853
+      ],
+      "f1Drop": 0.0199318411075865,
+      "fields": {
+        "sched_dep_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 8103,
+          "referenceRate": 0.0,
+          "currentRate": 0.3,
+          "risk": "critical",
+          "psi": 7.207732548041358,
+          "adjustedPvalue": 0.0,
+          "missingRuleHit": true
+        },
+        "carrier": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "origin": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "dest": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "distance": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "weekday": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_arr_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        }
+      },
+      "warnings": []
+    },
+    "csv-missing-tokens-and-valid-zero": {
+      "rows": [
+        27010,
+        27010
+      ],
+      "threshold": 0,
+      "isolated": [],
+      "missingHits": [
+        "distance"
+      ],
+      "f1": [
+        0.30522191534459503,
+        0.30522191534459503
+      ],
+      "f1Drop": 0.0,
+      "fields": {
+        "distance": {
+          "referenceCount": 0,
+          "currentCount": 7,
+          "referenceRate": 0.0,
+          "currentRate": 0.000259163272861903,
+          "risk": "warning",
+          "psi": 0.0014350137878936155,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": true
+        },
+        "carrier": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "origin": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "dest": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "weekday": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_dep_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_arr_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        }
+      },
+      "warnings": []
+    },
+    "missing-label-values": {
+      "rows": [
+        27010,
+        27010
+      ],
+      "threshold": 0.1,
+      "isolated": [],
+      "missingHits": [
+        "sched_dep_time_minutes",
+        "carrier",
+        "distance"
+      ],
+      "f1": null,
+      "f1Drop": null,
+      "fields": {
+        "sched_dep_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 13505,
+          "referenceRate": 0.0,
+          "currentRate": 0.5,
+          "risk": "critical",
+          "psi": 6.907861181667252,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": true
+        },
+        "carrier": {
+          "referenceCount": 0,
+          "currentCount": 2971,
+          "referenceRate": 0.0,
+          "currentRate": 0.10999629766753054,
+          "risk": "critical",
+          "psi": 1.2897373749522896,
+          "adjustedPvalue": 0.0,
+          "missingRuleHit": true
+        },
+        "distance": {
+          "referenceCount": 0,
+          "currentCount": 2971,
+          "referenceRate": 0.0,
+          "currentRate": 0.10999629766753054,
+          "risk": "critical",
+          "psi": 1.2896802791938287,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": true
+        },
+        "origin": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "dest": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "weekday": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_arr_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        }
+      },
+      "warnings": []
+    },
+    "prediction-without-current-label": {
+      "rows": [
+        27010,
+        27010
+      ],
+      "threshold": 0.1,
+      "isolated": [],
+      "missingHits": [
+        "sched_dep_time_minutes",
+        "carrier",
+        "distance"
+      ],
+      "f1": null,
+      "f1Drop": null,
+      "fields": {
+        "sched_dep_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 13505,
+          "referenceRate": 0.0,
+          "currentRate": 0.5,
+          "risk": "critical",
+          "psi": 6.907861181667252,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": true
+        },
+        "carrier": {
+          "referenceCount": 0,
+          "currentCount": 2971,
+          "referenceRate": 0.0,
+          "currentRate": 0.10999629766753054,
+          "risk": "critical",
+          "psi": 1.2897373749522896,
+          "adjustedPvalue": 0.0,
+          "missingRuleHit": true
+        },
+        "distance": {
+          "referenceCount": 0,
+          "currentCount": 2971,
+          "referenceRate": 0.0,
+          "currentRate": 0.10999629766753054,
+          "risk": "critical",
+          "psi": 1.2896802791938287,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": true
+        },
+        "origin": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "dest": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "weekday": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_arr_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        }
+      },
+      "warnings": []
+    },
+    "no-model-data-drift": {
+      "rows": [
+        27010,
+        27010
+      ],
+      "threshold": 0.1,
+      "isolated": [],
+      "missingHits": [
+        "sched_dep_time_minutes",
+        "carrier",
+        "distance"
+      ],
+      "f1": null,
+      "f1Drop": null,
+      "fields": {
+        "sched_dep_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 13505,
+          "referenceRate": 0.0,
+          "currentRate": 0.5,
+          "risk": "critical",
+          "psi": 6.907861181667252,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": true
+        },
+        "carrier": {
+          "referenceCount": 0,
+          "currentCount": 2971,
+          "referenceRate": 0.0,
+          "currentRate": 0.10999629766753054,
+          "risk": "critical",
+          "psi": 1.2897373749522896,
+          "adjustedPvalue": 0.0,
+          "missingRuleHit": true
+        },
+        "distance": {
+          "referenceCount": 0,
+          "currentCount": 2971,
+          "referenceRate": 0.0,
+          "currentRate": 0.10999629766753054,
+          "risk": "critical",
+          "psi": 1.2896802791938287,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": true
+        },
+        "origin": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "dest": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "weekday": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        },
+        "sched_arr_time_minutes": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        }
+      },
+      "warnings": []
+    },
+    "invalid-numeric-value": {
+      "status": 422,
+      "message": "待检测字段 distance 应为数值，包含无法转换的内容，请检查 CSV"
+    },
+    "missing-entire-column": {
+      "status": 422,
+      "message": "待检测数据缺少基准特征字段：distance"
+    },
+    "titanic-class-1-vs-2": {
+      "rows": [
+        216,
+        184
+      ],
+      "threshold": 0.1,
+      "isolated": [],
+      "missingHits": [
+        "Cabin"
+      ],
+      "f1": null,
+      "f1Drop": null,
+      "fields": {
+        "Cabin": {
+          "referenceCount": 40,
+          "currentCount": 168,
+          "referenceRate": 0.18518518518518517,
+          "currentRate": 0.9130434782608695,
+          "risk": "critical",
+          "psi": 5.146181409846884,
+          "adjustedPvalue": 8.283906263051814e-10,
+          "missingRuleHit": true
+        },
+        "Age": {
+          "referenceCount": 30,
+          "currentCount": 11,
+          "referenceRate": 0.1388888888888889,
+          "currentRate": 0.059782608695652176,
+          "risk": "critical",
+          "psi": 0.4802195752306195,
+          "adjustedPvalue": 1.462913931696058e-07,
+          "missingRuleHit": false
+        },
+        "Sex": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0020076205180137962,
+          "adjustedPvalue": 0.6552605849669182,
+          "missingRuleHit": false
+        }
+      },
+      "warnings": [
+        "至少一份数据少于规则要求的 200 个样本，统计结果请谨慎解读。"
+      ]
+    },
+    "titanic-class-1-vs-3": {
+      "rows": [
+        216,
+        491
+      ],
+      "threshold": 0.1,
+      "isolated": [],
+      "missingHits": [
+        "Cabin",
+        "Age"
+      ],
+      "f1": null,
+      "f1Drop": null,
+      "fields": {
+        "Cabin": {
+          "referenceCount": 40,
+          "currentCount": 479,
+          "referenceRate": 0.18518518518518517,
+          "currentRate": 0.9755600814663951,
+          "risk": "critical",
+          "psi": 5.082327212782156,
+          "adjustedPvalue": 1.0131738669097346e-46,
+          "missingRuleHit": true
+        },
+        "Age": {
+          "referenceCount": 30,
+          "currentCount": 136,
+          "referenceRate": 0.1388888888888889,
+          "currentRate": 0.2769857433808554,
+          "risk": "critical",
+          "psi": 0.9049826590545251,
+          "adjustedPvalue": 3.4790113237312887e-19,
+          "missingRuleHit": true
+        },
+        "Sex": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "warning",
+          "psi": 0.0878092602409262,
+          "adjustedPvalue": 0.00023513270108146492,
+          "missingRuleHit": false
+        }
+      },
+      "warnings": []
+    },
+    "titanic-class-3-vs-1": {
+      "rows": [
+        491,
+        216
+      ],
+      "threshold": 0.1,
+      "isolated": [],
+      "missingHits": [
+        "Cabin",
+        "Age"
+      ],
+      "f1": null,
+      "f1Drop": null,
+      "fields": {
+        "Cabin": {
+          "referenceCount": 479,
+          "currentCount": 40,
+          "referenceRate": 0.9755600814663951,
+          "currentRate": 0.18518518518518517,
+          "risk": "critical",
+          "psi": 5.584663520416323,
+          "adjustedPvalue": 1.0131738669097346e-46,
+          "missingRuleHit": true
+        },
+        "Age": {
+          "referenceCount": 136,
+          "currentCount": 30,
+          "referenceRate": 0.2769857433808554,
+          "currentRate": 0.1388888888888889,
+          "risk": "critical",
+          "psi": 0.81807327656218,
+          "adjustedPvalue": 3.4790113237312887e-19,
+          "missingRuleHit": true
+        },
+        "Sex": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "warning",
+          "psi": 0.08780926024092617,
+          "adjustedPvalue": 0.00023513270108146454,
+          "missingRuleHit": false
+        }
+      },
+      "warnings": []
+    },
+    "titanic-class-3-natural-missing-without-drift": {
+      "rows": [
+        491,
+        491
+      ],
+      "threshold": 0.1,
+      "isolated": [
+        "Age",
+        "Cabin"
+      ],
+      "missingHits": [
+        "Age",
+        "Cabin"
+      ],
+      "f1": null,
+      "f1Drop": null,
+      "fields": {
+        "Age": {
+          "referenceCount": 136,
+          "currentCount": 136,
+          "referenceRate": 0.2769857433808554,
+          "currentRate": 0.2769857433808554,
+          "risk": "warning",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": true
+        },
+        "Cabin": {
+          "referenceCount": 479,
+          "currentCount": 479,
+          "referenceRate": 0.9755600814663951,
+          "currentRate": 0.9755600814663951,
+          "risk": "warning",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": true
+        },
+        "Sex": {
+          "referenceCount": 0,
+          "currentCount": 0,
+          "referenceRate": 0.0,
+          "currentRate": 0.0,
+          "risk": "stable",
+          "psi": 0.0,
+          "adjustedPvalue": 1.0,
+          "missingRuleHit": false
+        }
+      },
+      "warnings": []
+    }
+  }
+}

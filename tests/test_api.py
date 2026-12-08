@@ -37,7 +37,13 @@ def test_full_experiment_persistence_and_exports(client):
     assert result['status']=='completed',result
     assert result['result']['baseline']['metrics']['f1']>0
     assert len(result['result']['scenarios'])==4
-    assert result['result']['calibration']['available']
+    cal = result['result']['calibration']
+    assert cal['available']
+    assert cal['screening']['tuningSamples'] == cal['screening']['validationSamples'] == 300
+    assert cal['families']['missing']['best'] is None
+    assert cal['families']['missing']['count'] == 3
+    assert cal['missingFields']['duration']['count'] == 3
+    assert cal['missingFields']['duration']['best'] is None
     json_export=client.get(f'/api/experiments/{result["id"]}/export?format=json')
     assert json_export.status_code==200
     assert 'duration' in json_export.json()['features']
@@ -47,6 +53,7 @@ def test_full_experiment_persistence_and_exports(client):
     assert client.get('/api/experiments').json()[0]['summary']['scenarios']==4
     again=run(client,request())
     assert again['result']['scenarios']==result['result']['scenarios']
+    assert again['result']['calibration'] == cal
 
 
 def test_no_label_has_no_metrics_or_calibration(client):
@@ -259,6 +266,68 @@ def upload(client, name, frame):
     response=client.post('/api/datasets',files={'file':(name,frame.to_csv(index=False),'text/csv')})
     assert response.status_code==200,response.text
     return response.json()['id']
+
+
+def test_real_batch_calibration_retests_and_saves_scoped_missing_rule(client, tmp_path):
+    import pandas as pd
+
+    adapter = tmp_path / 'signal_adapter.py'
+    adapter.write_text('def predict(X):\n    return (X["signal"].fillna(0) > 0).to_numpy(dtype=int)\n', encoding='utf-8')
+    model = client.post('/api/models', json={
+        'name': 'signal', 'version': '1', 'path': str(adapter), 'consent': True,
+    }).json()
+    reference = pd.DataFrame({'signal': [-1., 1.] * 40, 'auxiliary': [0.] * 80, 'label': [0, 1] * 40})
+    reference_id = upload(client, 'signal-reference.csv', reference)
+    rules = {**client.get('/api/rules').json(), 'min_samples': 50}
+    payload = request(mode='compare', dataset_id=reference_id, model_id=model['id'], label='label',
+                      current_label='label', scenarios=[], rules=rules)
+    ids = []
+    for i in range(8):
+        frame = reference.copy()
+        affected = i >= 4
+        indices = frame.index[frame.label == int(affected)]
+        frame.loc[indices[:(25 + i if affected else i)], 'signal'] = float('nan')
+        current_id = upload(client, f'batch-{i}.csv', frame)
+        item = run(client, {**payload, 'name': f'batch {i}', 'current_dataset_id': current_id})
+        assert item['status'] == 'completed', item
+        assert item['result']['scenarios'][0]['impacted'] is affected
+        ids.append(item['id'])
+
+    path = f'/api/experiments/{ids[0]}/calibration-batches'
+    assert {item['id'] for item in client.get(path).json()} == set(ids)
+    insufficient = client.post(path, json={'experiment_ids': ids[:4]}).json()
+    assert insufficient['screening']['affectedBatches'] == 0
+    assert insufficient['missingFields']['signal']['best'] is None
+    assert client.post(path, json={'experiment_ids': [ids[0], ids[0]]}).status_code == 422
+    calibrated = client.post(path, json={'experiment_ids': ids}).json()
+    assert client.post(path, json={'experiment_ids': ids[::-1]}).json() == calibrated
+    assert calibrated['screening']['tuningSamples'] == calibrated['screening']['validationSamples'] == 4
+    report = calibrated['missingFields']['signal']
+    assert report['best']['threshold'] == report['validation']['threshold'] == .3
+    assert (report['best']['tp'], report['validation']['tp']) == (2, 2)
+    assert (report['best']['fp'], report['validation']['fp']) == (0, 0)
+    assert calibrated['missingFields']['auxiliary']['best'] is None
+
+    rule = {'dataset_id': reference_id, 'model_id': model['id'], 'field': 'signal', 'threshold': .3}
+    performance = {**rule, 'threshold': 2.0}
+    updated = {**rules, 'field_missing': [rule], 'psi_performance': [performance]}
+    assert client.put('/api/rules', json=updated).json() == updated
+    assert client.put('/api/rules', json={**rules, 'field_missing': [rule, rule]}).status_code == 422
+    export = client.get(f'/api/experiments/{ids[0]}/export?format=json').json()
+    assert export['features']['signal']['missing_rate_alert'] == .3
+    assert 'missing_rate_alert' not in export['features']['auxiliary']
+    assert export['global_rules']['missing_rate_alert'] == .1
+    assert export['psi_performance_warning'] == {'field': 'signal', 'threshold': 2.0, 'operator': '>='}
+    item = run(client, {**payload, 'rules': updated, 'current_dataset_id': current_id})
+    fields = {field['name']: field for field in item['result']['scenarios'][0]['fields']}
+    assert fields['signal']['missingThreshold'] == .3
+    assert fields['auxiliary']['missingThreshold'] == .1
+    assert item['result']['scenarios'][0]['psiPerformance'] == {
+        'field': 'signal', 'threshold': 2.0, 'psi': fields['signal']['psi'], 'triggered': True,
+    }
+    no_model = run(client, {**payload, 'model_id': None, 'rules': updated, 'current_dataset_id': current_id})
+    assert all(field['missingThreshold'] == .1 for field in no_model['result']['scenarios'][0]['fields'])
+    assert no_model['result']['scenarios'][0]['psiPerformance'] is None
 
 
 def test_real_comparison_keeps_reference_uses_all_rows_and_persists(client):

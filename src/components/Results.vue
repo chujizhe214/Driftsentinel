@@ -12,6 +12,7 @@ const props = defineProps<{ experiment: Experiment; compact?: boolean }>()
 const selectedId = ref('')
 const result = computed(() => props.experiment.result!)
 const comparing = computed(() => props.experiment.request.mode === 'compare')
+const imported = computed(() => !!props.experiment.request.predictions)
 watch(
   () => props.experiment.id,
   () => {
@@ -311,6 +312,18 @@ const probabilities = computed<ChartConfiguration>(() => ({
     <div v-for="warning in result.warnings || []" :key="warning" class="info-strip amber">
       {{ warning }}
     </div>
+    <div
+      v-if="current.psiPerformance"
+      class="info-strip"
+      :class="current.psiPerformance.triggered ? 'amber' : 'blue'"
+    >
+      <Icon :name="current.psiPerformance.triggered ? 'warning' : 'info'" />
+      <span>
+        PSI 性能预警{{ current.psiPerformance.triggered ? '已触发' : '未触发' }}。
+        {{ current.psiPerformance.field }} 的 PSI 为 {{ number(current.psiPerformance.psi, 4) }}，
+        预警阈值为 {{ number(current.psiPerformance.threshold, 4) }}。
+      </span>
+    </div>
     <div class="flex between wrap">
       <div class="flex">
         <span class="tag completed">
@@ -361,7 +374,7 @@ const probabilities = computed<ChartConfiguration>(() => ({
               ? '固定参照，使用全部样本'
               : baseline?.metrics
                 ? 'Reference dataset'
-                : '无有效标签或未接入模型'
+                : '需提供预测与有效真实标签'
           }}
         </p>
       </div>
@@ -591,13 +604,13 @@ const probabilities = computed<ChartConfiguration>(() => ({
                     : '此结论只针对本次保留标签的受控场景。'
                 }}
               </p>
-              <p v-else>两批数据都需要有可用的模型评估结果，才能比较 F1。</p>
+              <p v-else>两批数据都需要有预测和有效真实标签，才能比较 F1。</p>
             </div>
           </div>
         </section>
         <section class="panel">
           <header class="panel-head">
-            <h2>模型指标对照</h2>
+            <h2>{{ imported ? '导入预测指标对照' : '模型指标对照' }}</h2>
             <span class="tag gray">{{ comparing ? '基准 → 待检测' : '基准 → 场景' }}</span>
           </header>
           <div class="panel-body">
@@ -669,7 +682,7 @@ const probabilities = computed<ChartConfiguration>(() => ({
           </div>
           <div v-else class="empty-state">
             <Icon name="layers" :size="25" />
-            <p>需要模型与有效真实标签</p>
+            <p>需要预测类别与有效真实标签</p>
           </div>
         </section>
         <section class="panel">
@@ -682,7 +695,7 @@ const probabilities = computed<ChartConfiguration>(() => ({
           </div>
           <div v-else class="empty-state">
             <Icon name="chart" :size="25" />
-            <p>需要有效标签以及 predict_proba 输出</p>
+            <p>需要有效真实标签及正类概率</p>
           </div>
         </section>
       </div>

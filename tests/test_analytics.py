@@ -6,6 +6,7 @@ import pytest
 from backend.analytics import (
     benjamini_hochberg,
     calibration,
+    calibration_samples,
     detect,
     distribution,
     evaluate,
@@ -13,6 +14,8 @@ from backend.analytics import (
     load_predictor,
     profile,
     read_csv,
+    run_experiment,
+    validate_calibration,
     validate_output,
 )
 
@@ -133,3 +136,150 @@ def test_invalid_prediction_shapes_and_probabilities():
 
 def test_calibration_no_labels_cannot_claim_recommendation():
     assert not calibration([],None,{'impact':.03})['available']
+
+
+def test_single_field_psi_locks_field_and_threshold_before_validation():
+    base = {'metrics': {'f1': .9}}
+    rules = {'impact': .03}
+
+    def cases(first, second):
+        return [{**scored_scenario(.8 if i >= 2 else .9, psi=9.),
+                 'fieldPsi': {'age': age, 'contact': contact, 'month': 9.}}
+                for i, (age, contact) in enumerate(zip(first, second))]
+
+    tuning = cases([.1, .2, .6, .7], [.3, .4, .1, .2])
+    holdout = cases([.6, .7, .1, .2], [.1, .2, .6, .7])
+    result = calibration(tuning, base, rules, select=True)
+    assert result['families']['psi']['candidate'] is None
+    chosen = result['psiPerformance']
+    assert chosen['field'] == 'age' and chosen['candidate']['threshold'] == pytest.approx(.4)
+    validate_calibration(result, holdout, base, rules)
+    assert chosen['field'] == 'age' and chosen['validation']['threshold'] == pytest.approx(.4)
+    assert chosen['validation']['tp'] == 0 and chosen['best'] is None
+    validate_calibration(result, tuning, base, rules)
+    assert chosen['best']['threshold'] == pytest.approx(.4)
+
+
+def test_constant_numeric_psi_distinguishes_lower_higher_equal_and_missing():
+    reference = pd.Series([0.] * 100)
+    assert distribution(reference, reference, 'numeric')['psi'] == 0
+    shifted = distribution(reference, pd.Series([10.] * 100), 'numeric')
+    assert shifted['psi'] > 1
+    assert shifted['reference'] == [0, 1, 0, 0]
+    assert shifted['current'] == [0, 0, 1, 0]
+    mixed = distribution(reference, pd.Series([-1., 0., 1., np.nan]), 'numeric')
+    assert mixed['current'] == [.25, .25, .25, .25]
+
+
+def scored_scenario(f1, *, kind='mean_shift', psi=0., missing=0., adjusted=1., raw=1.):
+    return {'type': kind, 'evaluation': {'metrics': {'f1': f1}}, 'maxPsi': psi,
+            'maxMissing': missing, 'minAdjustedPvalue': adjusted, 'minPvalue': raw}
+
+
+def test_calibration_missing_cutoff_matches_actual_detection():
+    reference = pd.DataFrame({'value': np.arange(100, dtype=float)})
+    current = reference.copy()
+    rules = {'warning': 9., 'critical': 10., 'pvalue': 0., 'missing': .1, 'impact': .03}
+    scenarios = []
+    for missing_count, expected_risk in [(10, 'stable'), (11, 'warning')]:
+        current.loc[:missing_count - 1, 'value'] = np.nan
+        field = detect(reference, current, None, rules)[0]
+        assert field['risk'] == expected_risk
+        scenarios.append(scored_scenario(.8, kind='missing', missing=field['missing']))
+    result = calibration(scenarios, {'metrics': {'f1': .9}}, rules)
+    score = next(row for row in result['families']['missing']['rows'] if row['threshold'] == .1)
+    assert (score['tp'], score['fn']) == (1, 1)
+
+
+def test_calibration_pvalue_prefers_bh_including_explicit_null_and_strict_cutoff():
+    legacy = scored_scenario(.8, raw=.001)
+    del legacy['minAdjustedPvalue']
+    cases = [legacy, scored_scenario(.8, adjusted=.08, raw=.001),
+             scored_scenario(.8, adjusted=None, raw=.001), scored_scenario(.8, adjusted=.05, raw=.001),
+             scored_scenario(.8, adjusted=.049, raw=.001)]
+    result = calibration(cases, {'metrics': {'f1': .9}}, {'impact': .03})
+    score = next(row for row in result['families']['pvalue']['rows'] if row['threshold'] == .05)
+    assert (score['tp'], score['fn']) == (2, 3)
+    assert score['falseAlarm'] is None
+
+
+def test_sparse_numeric_field_has_no_ks_pvalue():
+    reference = pd.DataFrame({'value': [0., np.nan, np.nan]})
+    current = pd.DataFrame({'value': [10., np.nan, np.nan]})
+    field = detect(reference, current, None, {'warning': .2, 'critical': .3, 'pvalue': .05, 'missing': .1})[0]
+    assert field['pvalue'] is None and field['adjustedPvalue'] is None
+    assert field['psi'] > 1
+
+
+@pytest.mark.parametrize('affected_count,non_affected_count,psi', [(2, 2, 0.), (1, 3, .5), (3, 1, .5), (0, 4, .5)])
+def test_calibration_abstains_without_enough_evidence_or_detection(affected_count, non_affected_count, psi):
+    baseline = {'metrics': {'f1': .9}}
+    cases = [scored_scenario(.8, psi=psi)] * affected_count + [scored_scenario(.9)] * non_affected_count
+    cases = [{**case, 'type': 'combined', 'steps': [{'type': 'missing'}]} for case in cases]
+    result = calibration(cases, baseline, {'impact': .03}, select=True)
+    for family in ('missing', 'psi', 'pvalue'):
+        assert result['families'][family]['candidate'] is None
+        assert result['families'][family]['best'] is None
+
+
+def test_calibration_holds_threshold_fixed_when_validation_fails():
+    baseline = {'metrics': {'f1': .9}}
+    non_impacts = [scored_scenario(.9, psi=.02), scored_scenario(.9, psi=.08)]
+    tuning = [scored_scenario(.8, psi=.55), scored_scenario(.75, psi=.6)] + non_impacts
+    holdout = [scored_scenario(.8, psi=.2), scored_scenario(.75, psi=.23)] + non_impacts
+    rules = {'impact': .03}
+    result = calibration(tuning, baseline, rules, select=True)
+    validate_calibration(result, holdout, baseline, rules)
+    family = result['families']['psi']
+    assert family['candidate']['threshold'] == family['validation']['threshold'] == .5
+    assert family['candidate']['tp'] == family['validation']['fn'] == 2
+    assert family['best'] is None and '复测组' in family['reason']
+    result = calibration(holdout, baseline, rules, select=True)
+    assert result['families']['psi']['candidate']['threshold'] == .2
+    assert result['families']['psi']['best'] is None
+
+
+def test_calibration_split_is_disjoint_stratified_deterministic_and_respects_size(frame):
+    frame['label'] = ['rare'] * 3 + ['common'] * 97
+    tuning, validation = calibration_samples(frame, 'label', 500, 10, np.random.default_rng(42))
+    assert len(tuning) == len(validation) == 49
+    assert set(tuning.value).isdisjoint(validation.value)
+    assert all(set(group.label) == {'rare', 'common'} for group in (tuning, validation))
+    again = calibration_samples(frame, 'label', 500, 10, np.random.default_rng(42))
+    pd.testing.assert_frame_equal(tuning, again[0])
+    pd.testing.assert_frame_equal(validation, again[1])
+    small = calibration_samples(frame, 'label', 20, 10, np.random.default_rng(42))
+    assert len(small[0]) == len(small[1]) == 20
+    assert calibration_samples(frame, 'label', 500, 50, np.random.default_rng(42)) is None
+
+
+def test_experiment_validates_a_usable_candidate_on_both_partitions():
+    from backend.schemas import Rules
+
+    frame = pd.DataFrame({'signal': [-1., 1.] * 50, 'label': [0, 1] * 50})
+    model = {'positiveClass': '1', 'negativeClass': '0'}
+
+    def predict(data):
+        return (data.signal > 0).to_numpy(dtype=int), None
+
+    scenarios = [{'id': str(i), 'type': kind, 'field': 'signal', 'strength': strength, 'enabled': True}
+                 for i, (kind, strength) in enumerate([
+                     ('mean_shift', 120), ('mean_shift', 200), ('variance', 20), ('variance', 50), ('variance', 50),
+                 ])]
+    request = {'label': 'label', 'seed': 42, 'samples': 140, 'scenarios': scenarios,
+               'sweep': False, 'rules': Rules(min_samples=25).model_dump()}
+    result = run_experiment(frame, model, request, lambda *_: None, lambda: False, predictor=predict)
+    assert result['rows'] == 140 and len(result['scenarios']) == 6
+    cal = result['calibration']
+    assert cal['screening']['tuningSamples'] == cal['screening']['validationSamples'] == 50
+    psi = cal['families']['psi']
+    assert psi['count'] == 4
+    assert psi['best']['threshold'] == psi['validation']['threshold'] == .5
+    assert psi['best']['recall'] == psi['validation']['recall'] == 1
+    assert psi['best']['falseAlarm'] == psi['validation']['falseAlarm'] == 0
+
+    request['rules']['min_samples'] = 51
+    result = run_experiment(frame, model, request, lambda *_: None, lambda: False, predictor=predict)
+    assert result['rows'] == 140
+    assert result['calibration']['families']['psi']['best'] is None
+    assert '至少 51 行' in result['calibration']['families']['psi']['reason']

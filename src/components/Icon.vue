@@ -52,6 +52,7 @@ import {
   Pencil,
   RefreshCw,
   ArrowLeft,
+  LogIn,
 } from 'lucide-vue-next'
 const props = defineProps<{ name: string; size?: number }>()
 const icons: Record<string, unknown> = {
@@ -106,6 +107,7 @@ const icons: Record<string, unknown> = {
   pencil: Pencil,
   refresh: RefreshCw,
   back: ArrowLeft,
+  login: LogIn,
 }
 const icon = computed(() => icons[props.name] || Info)
 </script>

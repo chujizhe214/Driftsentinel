@@ -1,20 +1,20 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { store, loadDemo, notify } from '../store'
+import { guest, online, store, loadDemo, notify } from '../store'
 import Icon from '../components/Icon.vue'
 const resetting = ref(false)
 function reset() {
   loadDemo()
   resetting.value = false
-  notify('工作台参数已恢复，已保存的数据与实验仍然保留')
+  notify('工作台参数已恢复')
 }
 </script>
 <template>
   <div class="page-header">
     <div>
-      <p class="eyebrow">LOCAL WORKSPACE</p>
+      <p v-if="!online" class="eyebrow">LOCAL WORKSPACE</p>
       <h1>设置</h1>
-      <p>查看本地运行环境、数据存储和第一版能力范围。</p>
+      <p>查看运行环境和数据存储方式。</p>
     </div>
   </div>
   <div class="grid two">
@@ -34,8 +34,16 @@ function reset() {
         <div class="settings-row">
           <div>
             <h3>数据存储</h3>
-            <p>CSV 基准快照、SQLite 实验与配置</p>
             <p>
+              {{
+                guest
+                  ? '实验结果在服务器暂存 1 小时'
+                  : online
+                    ? '数据、实验与规则保存在个人工作区'
+                    : 'CSV 基准快照、SQLite 实验与配置'
+              }}
+            </p>
+            <p v-if="store.health?.storage">
               <code>{{ store.health?.storage }}</code>
             </p>
           </div>
@@ -44,9 +52,11 @@ function reset() {
         <div class="settings-row">
           <div>
             <h3>计算环境</h3>
-            <p>本地 Python 服务 · Pandas / SciPy / scikit-learn</p>
+            <p>
+              {{ online ? '服务端 Python' : '本地 Python 服务' }} · Pandas / SciPy / scikit-learn
+            </p>
           </div>
-          <span class="tag green">Local</span>
+          <span v-if="!online" class="tag green">Local</span>
         </div>
         <div class="settings-row">
           <div>
@@ -78,12 +88,13 @@ function reset() {
           <div
             v-for="text in [
               'CSV 数据导入与画像',
-              '内置模型与本地 Python 适配器',
+              online ? '内置模型与 ONNX 推理' : 'ONNX 与本地模型适配器',
+              '按业务 ID 导入批次预测',
               '五类可复现漂移场景',
               'PSI / KS / 卡方检验',
               '模型性能与预测变化评估',
               '阈值校准与 JSON / YAML 导出',
-              '实验历史和本地持久化',
+              online ? '实验历史' : '实验历史和本地持久化',
             ]"
             :key="text"
             class="kv"
@@ -93,11 +104,9 @@ function reset() {
           </div>
         </div>
       </section>
-      <div class="info-strip">
+      <div v-if="!online" class="info-strip">
         <Icon name="shield" :size="16" />
-        <span>
-          工作台默认绑定本机地址。样本、模型、预测与统计计算都在本地进行。第一版面向离线压力测试，管理后台、多用户权限与持续生产监控将在后续版本考虑。
-        </span>
+        <span>本地版默认绑定本机地址。样本、模型、预测与统计计算都在本地进行。</span>
       </div>
       <p class="small muted">
         公开示例数据：UCI Bank Marketing，CC BY 4.0。来源：Moro、Cortez 与 Rita，DOI

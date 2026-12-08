@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import type { ChartConfiguration } from 'chart.js'
-import { store, openExperiment, refreshExperiments, notify, run } from '../store'
+import { guest, online, store, openExperiment, refreshExperiments, notify, run } from '../store'
 import { api, date, download } from '../api'
 import { chartPalette } from '../chartPalette'
 import type { Experiment } from '../types'
@@ -161,6 +161,7 @@ async function rerun(e: Experiment) {
   store.mode = p.mode || 'stress'
   store.currentDatasetId = p.current_dataset_id || ''
   store.currentLabel = p.current_label || null
+  store.importedPredictions = p.predictions || null
   store.activeModelId = p.model_id
   store.scenarios = JSON.parse(JSON.stringify(p.scenarios))
   store.seed = p.seed
@@ -212,7 +213,11 @@ async function remove() {
     <div class="metric">
       <div class="metric-label">全部实验</div>
       <div class="metric-number">{{ store.experiments.length }}</div>
-      <p class="metric-caption">本地持久化保存</p>
+      <p class="metric-caption">
+        {{
+          guest ? '保留本次访客会话的最近一项实验' : online ? '保存在个人工作区' : '本地持久化保存'
+        }}
+      </p>
     </div>
     <div class="metric">
       <div class="metric-label">已完成</div>
@@ -226,7 +231,7 @@ async function remove() {
       <div class="metric-number amber">
         {{ store.experiments.filter((e) => ['running', 'queued'].includes(e.status)).length }}
       </div>
-      <p class="metric-caption">所有计算在本机完成</p>
+      <p class="metric-caption">{{ online ? '由服务端执行' : '所有计算在本机完成' }}</p>
     </div>
   </div>
   <div class="toolbar history-toolbar">
@@ -396,7 +401,13 @@ async function remove() {
     <div v-else class="empty-state">
       <div class="empty-symbol"><Icon name="history" :size="24" /></div>
       <h3>{{ search || status !== 'all' ? '没有匹配的实验' : '从第一次实验开始' }}</h3>
-      <p>运行后的实验会保存在这里，刷新页面和重启服务后仍可查看。</p>
+      <p>
+        {{
+          guest
+            ? '访客实验在本次会话中暂存 1 小时。'
+            : '运行后的实验会保存在这里，刷新页面和重启服务后仍可查看。'
+        }}
+      </p>
       <RouterLink to="/" class="btn primary">
         前往工作台
         <Icon name="arrow" :size="13" />

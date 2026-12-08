@@ -1,8 +1,18 @@
 <script setup lang="ts">
-import { computed, nextTick, reactive, ref } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { api, post, date, download } from '../api'
-import { store, dataset, notify } from '../store'
-import type { Model } from '../types'
+import {
+  store,
+  dataset,
+  notify,
+  online,
+  guest,
+  canUploadJoblib,
+  referenceDatasets,
+  selectDataset,
+} from '../store'
+import type { Model, OnnxMapping } from '../types'
 import Icon from '../components/Icon.vue'
 import Modal from '../components/Modal.vue'
 const adding = ref(false),
@@ -16,7 +26,11 @@ const templateReminder = ref<HTMLParagraphElement>()
 const templateNextButton = ref<HTMLButtonElement>()
 const detailId = ref('')
 const detail = computed(() => store.models.find((model) => model.id === detailId.value))
-const sources = { builtin: '内置可复现模型', adapter: '本地 Python 适配器', joblib: '本地模型文件' }
+const baselineModel = ref<Model | null>(null)
+const baselineId = ref('')
+const sources = { builtin: '内置可复现模型', adapter: '本地 Python 适配器', joblib: '本地模型文件', onnx: 'ONNX 模型文件' }
+const route = useRoute()
+const router = useRouter()
 async function showTemplateReminder() {
   templateStep.value = 'reminder'
   await nextTick()
@@ -39,17 +53,20 @@ const form = reactive({
   negative_class: '0',
   consent: false,
 })
-const source = ref<'joblib' | 'adapter'>('joblib')
+const source = ref<'joblib' | 'adapter' | 'onnx'>(canUploadJoblib.value ? 'joblib' : 'onnx')
 const modelFile = ref<File>()
 const canSave = computed(
   () =>
     form.name.trim() &&
-    (source.value === 'joblib' ? modelFile.value : form.path.trim()) &&
+    (source.value === 'adapter' ? form.path.trim() :
+      modelFile.value?.name.toLowerCase().endsWith('.' + source.value)) &&
     form.version.trim() &&
-    form.consent &&
+    (source.value === 'onnx' || form.consent) &&
+    form.positive_class.trim() && form.negative_class.trim() &&
     form.positive_class !== form.negative_class,
 )
 function openAdd() {
+  if (!canUploadJoblib.value) source.value = 'onnx'
   modelFile.value = undefined
   adding.value = true
   error.value = ''
@@ -57,9 +74,10 @@ function openAdd() {
 function chooseModelFile(event: Event) {
   modelFile.value = (event.target as HTMLInputElement).files?.[0]
   if (modelFile.value && !form.name.trim())
-    form.name = modelFile.value.name.replace(/\.joblib$/i, '').slice(0, 80)
+    form.name = modelFile.value.name.replace(/\.(joblib|onnx)$/i, '').slice(0, 80)
 }
 function useModel(id: string) {
+  store.importedPredictions = null
   store.activeModelId = id
   notify('已选择模型，请返回工作台运行实验')
 }
@@ -68,7 +86,7 @@ async function add() {
   error.value = ''
   try {
     let item: Model
-    if (source.value === 'joblib' && modelFile.value) {
+    if (source.value !== 'adapter' && modelFile.value) {
       const { name, version, positive_class, negative_class, consent } = form
       const body = new FormData()
       body.append('file', modelFile.value)
@@ -76,14 +94,16 @@ async function add() {
         'metadata',
         JSON.stringify({ name, version, positive_class, negative_class, consent }),
       )
-      item = await api<Model>('/models/joblib', { method: 'POST', body })
+      item = await api<Model>(`/models/${source.value}`, { method: 'POST', body })
     } else {
       item = await post<Model>('/models', form)
     }
     store.models.unshift(item)
+    store.importedPredictions = null
     store.activeModelId = item.id
     adding.value = false
-    notify('模型已登记，请用基准数据校验输出')
+    if (item.kind === 'onnx') openMapping(item)
+    else notify('模型已登记，请用基准数据校验输出')
     form.name = ''
     form.path = ''
     form.consent = false
@@ -94,16 +114,126 @@ async function add() {
     saving.value = false
   }
 }
+const mappingModel = ref<Model | null>(null)
+const mappingDatasetId = ref('')
+const mappingDraft = ref<OnnxMapping>()
+const mappingFields = computed(() => {
+  const selected = referenceDatasets.value.find((item) => item.id === mappingDatasetId.value)
+  return selected?.profile.fields.filter((field) => field.name !== selected.label) || []
+})
+const fillFields = computed(() => [...new Set(Object.values(mappingDraft.value?.inputs || {}).flat().filter(Boolean))])
+const matrixOutput = computed(() => mappingModel.value?.onnx?.outputs.some(
+  (item) => item.name === mappingDraft.value?.probability_output && item.kind === 'probability_matrix',
+))
+const mappingReady = computed(() => {
+  const draft = mappingDraft.value
+  const available = new Set(mappingFields.value.map((field) => field.name))
+  return draft?.class_output && Object.values(draft.inputs).every(
+    (columns) => columns.every((name) => available.has(name)) && new Set(columns).size === columns.length,
+  ) && (!matrixOutput.value || draft.probability_column !== null)
+})
+function openMapping(item: Model) {
+  if (!item.onnx) return
+  error.value = ''
+  mappingDatasetId.value = store.activeDatasetId
+  const existing = item.onnxMapping
+  const outputs = item.onnx.outputs
+  const probability = outputs.filter((entry) => entry.kind !== 'class')
+  mappingDraft.value = {
+    inputs: Object.fromEntries(item.onnx.inputs.map((input) => [
+      input.name,
+      existing?.inputs[input.name]?.slice() ?? Array.from({ length: input.width }, () => (
+        input.width === 1 && mappingFields.value.some((field) => field.name === input.name) ? input.name : ''
+      )),
+    ])),
+    fill: Object.assign(Object.create(null), existing?.fill),
+    class_output: existing?.class_output ?? outputs.find((entry) => entry.kind === 'class')?.name ?? '',
+    probability_output: existing ? existing.probability_output : probability.length === 1 &&
+      probability[0].kind === 'probability_map' ? probability[0].name : null,
+    probability_column: existing?.probability_column ?? null,
+  }
+  mappingModel.value = item
+}
+async function saveMapping() {
+  const draft = mappingDraft.value
+  const item = mappingModel.value
+  if (!draft || !item || !mappingReady.value) return
+  saving.value = true
+  error.value = ''
+  try {
+    const updated = await api<Model>(`/models/${item.id}/onnx-mapping`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        ...draft,
+        fill: Object.fromEntries(fillFields.value.filter((field) => draft.fill[field]?.trim()).map(
+          (field) => [field, draft.fill[field]],
+        )),
+        probability_column: matrixOutput.value ? draft.probability_column : null,
+      }),
+    })
+    store.models = store.models.map((entry) => entry.id === updated.id ? updated : entry)
+    if (mappingDatasetId.value !== store.activeDatasetId) selectDataset(mappingDatasetId.value)
+    mappingModel.value = null
+    await validate(updated)
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    saving.value = false
+  }
+}
+watch(() => route.query.add, (choice) => {
+  if (choice !== 'onnx' || guest.value) return
+  source.value = 'onnx'
+  openAdd()
+  void router.replace({ query: {} })
+}, { immediate: true })
+function missingModelInputs(model: Model) {
+  const error = model.lastValidation?.error || ''
+  const marker = '模型缺少输入字段'
+  const start = error.indexOf(marker)
+  if (start < 0) return []
+  return error
+    .slice(start + marker.length)
+    .replace(/^[：:\s]+/, '')
+    .split(/[、，,]\s*/)
+    .filter(Boolean)
+}
+function openBaselineSelection(model: Model) {
+  baselineId.value = store.activeDatasetId
+  detailId.value = ''
+  baselineModel.value = model
+}
+async function confirmBaseline() {
+  const model = baselineModel.value
+  if (
+    !model ||
+    validating.value ||
+    !referenceDatasets.value.some((item) => item.id === baselineId.value)
+  )
+    return
+  if (baselineId.value !== store.activeDatasetId) selectDataset(baselineId.value)
+  baselineModel.value = null
+  await validate(model)
+}
 async function validate(model: Model) {
+  const validationDataset = dataset.value
   validating.value = model.id
   try {
     const item = await post<Model>(`/models/${model.id}/validate`, {
-      dataset_id: store.activeDatasetId,
+      dataset_id: validationDataset?.id ?? store.activeDatasetId,
     })
     store.models = store.models.map((m) => (m.id === item.id ? item : m))
     notify('模型校验通过：输出形状、类别和概率均有效', 'success')
   } catch (e) {
-    notify(e instanceof Error ? e.message : String(e), true)
+    const message = e instanceof Error ? e.message : String(e)
+    notify(
+      message.includes('模型缺少输入字段')
+        ? '当前基准数据「' +
+            (validationDataset?.name || '未命名数据集') +
+            '」缺少此模型的输入字段，请选择与模型训练数据匹配的基准数据后重试。'
+        : message,
+      true,
+    )
     store.models = await api<Model[]>('/models')
   } finally {
     validating.value = ''
@@ -126,10 +256,18 @@ async function remove() {
     <div>
       <p class="eyebrow">MODEL REGISTRY</p>
       <h1>模型</h1>
-      <p>使用内置分类模型，或接入本地 scikit-learn 模型文件及 Python 适配器。</p>
+      <p>
+        {{
+          !online
+            ? '上传表格二分类 ONNX，也可接入受信任的本地模型和 Python 适配器。'
+            : canUploadJoblib
+              ? '上传表格二分类 ONNX 或受信任的本机 .joblib 模型。'
+              : '登录后可上传自己的表格二分类 ONNX，由平台运行推理。'
+        }}
+      </p>
     </div>
-    <div class="header-actions">
-      <button class="btn" @click="templateStep = 'choose'">
+    <div v-if="!guest" class="header-actions">
+      <button v-if="!online" class="btn" @click="templateStep = 'choose'">
         <Icon name="download" :size="14" />
         适配器模板
       </button>
@@ -142,13 +280,12 @@ async function remove() {
   <div class="info-strip mb-20">
     <Icon name="info" />
     <span>
-      第一版支持表格二分类。
-      <code>predict(X)</code>
-      返回一维类别数组；可选
-      <code>predict_proba(X)</code>
-      返回正类概率或两列概率（第二列为正类）。当前校验数据为
-      <strong>{{ dataset?.name }}</strong>
-      。
+      ONNX 须输出每行的预测类别，概率选填。字段顺序和正负类应与模型导出设置一致。
+      <template v-if="!guest">
+        当前校验数据为
+        <strong>{{ dataset?.name }}</strong>
+        。
+      </template>
     </span>
   </div>
   <div class="grid catalog-grid">
@@ -199,7 +336,7 @@ async function remove() {
                 m.hasProba === null
                   ? '待校验'
                   : m.hasProba
-                    ? 'predict_proba 可用'
+                    ? m.kind === 'onnx' ? '正类概率可用' : 'predict_proba 可用'
                     : '未提供 · AUC 不可用'
               }}
             </span>
@@ -216,7 +353,15 @@ async function remove() {
         </div>
       </div>
       <div class="card-actions">
-        <button class="btn sm" :disabled="!!validating" @click="validate(m)">
+        <button v-if="m.kind === 'onnx'" class="btn sm" @click="openMapping(m)">
+          配置输入输出
+        </button>
+        <button
+          v-if="!online || m.kind === 'onnx' || (canUploadJoblib && m.kind === 'joblib')"
+          class="btn sm"
+          :disabled="!!validating || (m.kind === 'onnx' && !m.onnxMapping)"
+          @click="validate(m)"
+        >
           <Icon
             :name="validating === m.id ? 'loader' : 'checks'"
             :class="{ spin: validating === m.id }"
@@ -229,8 +374,33 @@ async function remove() {
         </button>
       </div>
       <p v-if="validating === m.id" class="small muted" role="status">
-        正在检查兼容性并校验输出。首次准备环境可能需要几分钟。
+        {{ m.kind === 'onnx' ? '正在用基准样本校验 ONNX 输出。' : '正在检查兼容性并校验输出。首次准备环境可能需要几分钟。' }}
       </p>
+      <div
+        v-else-if="missingModelInputs(m).length"
+        class="info-strip amber model-baseline-guidance mt-12"
+        role="status"
+      >
+        <Icon name="database" :size="15" />
+        <div>
+          <strong>请检查基准数据</strong>
+          <p>
+            上次校验用的基准数据缺少模型所需的字段。请选择列名与训练时一致的基准数据，再重新校验。
+          </p>
+          <details>
+            <summary>查看缺少的输入字段</summary>
+            <code>{{ missingModelInputs(m).join('、') }}</code>
+          </details>
+          <button
+            class="link-button model-baseline-link"
+            :disabled="!!validating"
+            @click="openBaselineSelection(m)"
+          >
+            选择匹配的基准数据
+            <Icon name="arrow" :size="12" />
+          </button>
+        </div>
+      </div>
       <button
         v-else-if="m.lastValidation?.error"
         class="link-button mt-12"
@@ -240,7 +410,7 @@ async function remove() {
       </button>
     </section>
   </div>
-  <section class="panel mt-20">
+  <section v-if="!online" class="panel mt-20">
     <header class="panel-head">
       <h2>准备一个模型适配器</h2>
       <span class="tag gray">本地执行</span>
@@ -300,13 +470,54 @@ def predict(X):
       <span>最近校验</span>
       <strong>{{ date(detail.lastValidation.at) }}</strong>
     </div>
-    <div v-if="detail.lastValidation?.error" class="error-box">
+    <div
+      v-if="detail.lastValidation?.error && missingModelInputs(detail).length"
+      class="info-strip amber model-baseline-guidance"
+      role="status"
+    >
+      <Icon name="database" :size="16" />
+      <div>
+        <strong>上次校验的基准数据不匹配</strong>
+        <p>此模型需要训练时使用的输入特征。请切换到包含这些字段的基准数据后重新校验。</p>
+        <details>
+          <summary>查看缺少的输入字段</summary>
+          <code>{{ missingModelInputs(detail).join('、') }}</code>
+        </details>
+        <button
+          class="link-button model-baseline-link"
+          :disabled="!!validating"
+          @click="openBaselineSelection(detail)"
+        >
+          选择匹配的基准数据
+          <Icon name="arrow" :size="12" />
+        </button>
+      </div>
+    </div>
+    <div v-else-if="detail.lastValidation?.error" class="error-box">
       {{ detail.lastValidation.error }}
     </div>
     <p v-if="detail.kind === 'adapter'" class="small muted mono mt-12 model-path">
       {{ detail.path }}
     </p>
     <p v-if="detail.filename" class="small muted mono mt-12 model-path">{{ detail.filename }}</p>
+  </Modal>
+  <Modal v-if="baselineModel" title="配置基准数据" @close="baselineModel = null">
+    <div class="form-field">
+      <label for="validation-baseline">基准数据集</label>
+      <select id="validation-baseline" v-model="baselineId">
+        <option value="" disabled>请选择基准数据</option>
+        <option v-for="item in referenceDatasets" :key="item.id" :value="item.id">
+          {{ item.name }}
+        </option>
+      </select>
+      <small>确认后将用所选基准重新校验「{{ baselineModel.name }}」。</small>
+    </div>
+    <template #footer>
+      <button class="btn" @click="baselineModel = null">取消</button>
+      <button class="btn primary" :disabled="!baselineId || !!validating" @click="confirmBaseline">
+        完成配置并校验
+      </button>
+    </template>
   </Modal>
   <Modal
     v-if="templateStep"
@@ -379,14 +590,19 @@ def predict(X):
       </template>
     </template>
   </Modal>
-  <Modal v-if="adding" title="接入本地模型" @close="!saving && (adding = false)">
+  <Modal
+    v-if="adding"
+    :title="online ? '接入模型' : '接入本地模型'"
+    @close="!saving && (adding = false)"
+  >
     <form id="adapter-form" @submit.prevent="add">
       <div class="grid two">
-        <div class="form-field span-all">
+        <div v-if="canUploadJoblib" class="form-field span-all">
           <label for="model-source">接入方式</label>
           <select id="model-source" v-model="source" :disabled="saving">
             <option value="joblib">scikit-learn 模型文件（.joblib）</option>
-            <option value="adapter">Python 适配器（.py）</option>
+            <option value="onnx">表格二分类模型（.onnx）</option>
+            <option v-if="!online" value="adapter">Python 适配器（.py）</option>
           </select>
         </div>
         <div class="form-field">
@@ -403,16 +619,16 @@ def predict(X):
           <label for="adapter-version">模型版本</label>
           <input id="adapter-version" v-model="form.version" required maxlength="30" />
         </div>
-        <div v-show="source === 'joblib'" class="form-field span-all">
+        <div v-if="source !== 'adapter'" :key="source" class="form-field span-all">
           <label for="model-file">模型文件</label>
           <input
             id="model-file"
             type="file"
-            accept=".joblib"
-            :required="source === 'joblib'"
+            :accept="'.' + source"
+            required
             @change="chooseModelFile"
           />
-          <small>工作台会保存一份本地副本，并在校验时按需准备对应版本的运行环境。</small>
+          <small>{{ source === 'onnx' ? '上传单个 .onnx 文件，权重须包含在文件中，最大 32 MB。' : '工作台会保存一份本地副本，并在校验时按需准备对应版本的运行环境。' }}</small>
         </div>
         <div v-if="source === 'adapter'" class="form-field span-all">
           <label for="adapter-path">适配器绝对路径（运行服务的机器）</label>
@@ -438,7 +654,7 @@ def predict(X):
           <input id="negative-class" v-model="form.negative_class" required placeholder="0 或 no" />
         </div>
       </div>
-      <label class="checkbox-row mt-20">
+      <label v-if="source !== 'onnx'" class="checkbox-row mt-20">
         <input v-model="form.consent" type="checkbox" />
         <span>
           我信任这个{{ source === 'joblib' ? '模型文件' : '适配器' }}，允许工作台在本机加载并执行。
@@ -450,8 +666,66 @@ def predict(X):
       <button class="btn" :disabled="saving" @click="adding = false">取消</button>
       <button class="btn primary" form="adapter-form" type="submit" :disabled="!canSave || saving">
         <Icon :name="saving ? 'loader' : 'plus'" :class="{ spin: saving }" :size="13" />
-        {{ source === 'joblib' ? '保存模型' : '保存适配器' }}
+        {{ source === 'onnx' ? '上传并配置' : source === 'joblib' ? '保存模型' : '保存适配器' }}
       </button>
+    </template>
+  </Modal>
+  <Modal v-if="mappingModel && mappingDraft" title="配置 ONNX 输入和输出" @close="!saving && (mappingModel = null)">
+    <form id="onnx-mapping-form" @submit.prevent="saveMapping">
+      <div class="form-field">
+        <label for="onnx-baseline">用于映射和校验的基准数据</label>
+        <select id="onnx-baseline" v-model="mappingDatasetId" required>
+          <option value="">请选择基准数据</option>
+          <option v-for="entry in referenceDatasets" :key="entry.id" :value="entry.id">{{ entry.name }}</option>
+        </select>
+      </div>
+      <p class="small muted mt-12">按模型训练时的列顺序选择字段。同一套映射会用于待检测数据。</p>
+      <div v-for="input in mappingModel.onnx?.inputs" :key="input.name" class="mt-12">
+        <p><strong>{{ input.name }}</strong> <span class="small muted">{{ input.type }}</span></p>
+        <label v-for="(_, index) in mappingDraft.inputs[input.name]" :key="index" class="form-field mt-12">
+          <span>{{ input.name }} · 第 {{ index + 1 }} 列</span>
+          <select v-model="mappingDraft.inputs[input.name][index]" required>
+            <option value="">请选择 CSV 字段</option>
+            <option v-for="field in mappingFields" :key="field.name" :value="field.name">{{ field.name }}</option>
+          </select>
+        </label>
+      </div>
+      <details v-if="fillFields.length" class="mt-12">
+        <summary>配置缺失值填补（可选）</summary>
+        <p class="small muted mt-12">请使用训练时采用的固定值。留空时由模型处理，字段漂移统计仍使用原始值。</p>
+        <label v-for="field in fillFields" :key="field" class="form-field mt-12">
+          <span>{{ field }} 的固定填充值</span>
+          <input v-model="mappingDraft.fill[field]" maxlength="512" placeholder="例如 0 或 unknown" />
+        </label>
+      </details>
+      <div class="grid two mt-12">
+        <label class="form-field">
+          <span>类别输出</span>
+          <select v-model="mappingDraft.class_output" required>
+            <option v-for="item in mappingModel.onnx?.outputs.filter((entry) => entry.kind === 'class')" :key="item.name" :value="item.name">{{ item.name }}</option>
+          </select>
+        </label>
+        <label class="form-field">
+          <span>正类概率输出（可选）</span>
+          <select v-model="mappingDraft.probability_output" @change="mappingDraft.probability_column = null">
+            <option :value="null">仅使用预测类别</option>
+            <option v-for="item in mappingModel.onnx?.outputs.filter((entry) => entry.kind !== 'class')" :key="item.name" :value="item.name">{{ item.name }}</option>
+          </select>
+        </label>
+      </div>
+      <label v-if="matrixOutput" class="form-field mt-12">
+        <span>正类概率所在列</span>
+        <select v-model="mappingDraft.probability_column" required>
+          <option :value="null">按模型导出时的类别顺序选择</option>
+          <option :value="0">第 1 列</option>
+          <option :value="1">第 2 列</option>
+        </select>
+      </label>
+      <p v-if="error" class="error-box" role="alert">{{ error }}</p>
+    </form>
+    <template #footer>
+      <button class="btn" :disabled="saving" @click="mappingModel = null">取消</button>
+      <button class="btn primary" form="onnx-mapping-form" type="submit" :disabled="!mappingReady || saving">保存并校验输出</button>
     </template>
   </Modal>
   <Modal v-if="deleting" title="移除模型登记" @close="deleting = ''">
@@ -468,6 +742,37 @@ def predict(X):
     </template>
   </Modal>
 </template>
+
+<style scoped>
+.model-baseline-guidance {
+  align-items: flex-start;
+}
+.model-baseline-guidance strong {
+  color: var(--ink);
+}
+.model-baseline-guidance p {
+  margin-top: 3px;
+}
+.model-baseline-guidance details {
+  margin-top: 8px;
+}
+.model-baseline-guidance summary {
+  width: fit-content;
+  cursor: pointer;
+  color: var(--text);
+}
+.model-baseline-guidance code {
+  display: block;
+  margin-top: 5px;
+  overflow-wrap: anywhere;
+  color: var(--text);
+}
+.model-baseline-link {
+  margin-top: 9px;
+  color: var(--ink);
+  font-weight: 600;
+}
+</style>
 
 <style scoped>
 .model-stats {
