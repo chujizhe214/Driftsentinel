@@ -3,19 +3,22 @@ import json
 import logging
 import shutil
 import sys
+import tempfile
 import threading
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 import pandas as pd
 import yaml
 from fastapi import Depends, FastAPI, HTTPException, UploadFile, File, Form, Request
-from fastapi.responses import FileResponse, Response, JSONResponse
+from fastapi.openapi.docs import get_swagger_ui_html, get_swagger_ui_oauth2_redirect_html
+from fastapi.responses import FileResponse, HTMLResponse, Response, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from . import storage as db
 from .accounts import (Workspace, guest_workspace, init_accounts, joblib_available, local_workspace,
                        model_workspace, personal_workspace, public_origin, router as account_router, workspace)
-from .analytics import (read_csv, profile, load_predictor, evaluate, run_experiment, run_comparison,
+from .analytics import (HIGH_CARDINALITY_THRESHOLD, read_csv, profile, load_predictor, evaluate, run_experiment, run_comparison,
                         comparison_frames, field_missing_thresholds, psi_performance_rule, calibration, validate_calibration,
                         CALIBRATION_CRITERIA)
 from pydantic import ValidationError
@@ -23,6 +26,7 @@ from .model_runtime import ModelRuntime, Worker
 from .predictions import evaluate_batch
 from .schemas import (RunRequest, AdapterRequest, BatchCalibrationRequest, DatasetRole, DatasetUpdate,
                       ModelRegistration, OnnxMapping, Rules)
+from .workspace_backup import MAX_ARCHIVE_BYTES, restore_workspace
 
 executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='experiment')
 cancellations: dict[str, threading.Event] = {}
@@ -105,8 +109,27 @@ async def lifespan(_app):
         event.set()
 
 
-app=FastAPI(title='DriftSentinel',version='1.0.0',lifespan=lifespan)
+app=FastAPI(title='DriftSentinel',version='1.0.0',lifespan=lifespan,docs_url=None)
 app.include_router(account_router)
+
+
+@app.get('/docs', include_in_schema=False)
+def swagger_docs(request: Request):
+    root_path = request.scope.get('root_path', '').rstrip('/')
+    page = get_swagger_ui_html(
+        openapi_url=root_path + app.openapi_url,
+        title=f'{app.title} - Swagger UI',
+        oauth2_redirect_url=root_path + app.swagger_ui_oauth2_redirect_url,
+        init_oauth=app.swagger_ui_init_oauth,
+        swagger_ui_parameters=app.swagger_ui_parameters,
+    )
+    theme = Path(__file__).with_name('swagger.css').read_text(encoding='utf-8')
+    return HTMLResponse(page.body.decode('utf-8').replace('</head>', f'<style>\n{theme}</style>\n</head>', 1))
+
+
+@app.get(app.swagger_ui_oauth2_redirect_url, include_in_schema=False)
+def swagger_oauth_redirect():
+    return get_swagger_ui_oauth2_redirect_html()
 
 
 @app.middleware('http')
@@ -529,8 +552,11 @@ def submit_experiment(payload: RunRequest, current: Workspace, allow_joblib: boo
             raise HTTPException(422,f'场景字段 {s.field} 不存在或被选为标签')
         if s.type in ('mean_shift','variance','outlier') and fields[s.field]['type']!='numeric':
             raise HTTPException(422,f'{s.field} 必须是数值字段')
-        if s.type=='categorical' and fields[s.field]['type']!='categorical':
-            raise HTTPException(422,f'{s.field} 必须是类别字段')
+        if s.type=='categorical':
+            if fields[s.field]['type']!='categorical':
+                raise HTTPException(422,f'{s.field} 必须是类别字段')
+            if fields[s.field]['unique'] > HIGH_CARDINALITY_THRESHOLD:
+                raise HTTPException(422,f'{s.field} 有超过 {HIGH_CARDINALITY_THRESHOLD} 个类别，仅提供 PSI，不能用于类别比例场景。')
     model_name = model['name'] if model else '导入预测 CSV' if imported else '仅数据漂移'
     item={'id':db.uid('exp'),'name':payload.name,'datasetName':dataset['name'],'modelName':model_name,
           'modelVersion':model['version'] if model else None,'status':'queued','progress':0,'message':'准备运行',
@@ -552,6 +578,85 @@ def experiments(current: Workspace = Depends(workspace)):
              'driftFields':sum(f['risk']!='stable' for f in item['result']['scenarios'][0]['fields']),
              'impacted':sum(bool(r['impacted']) for r in item['result']['scenarios'])} if item.get('result') else None}
             for item in db.all_items('experiments',current.owner)]
+
+
+@app.post('/api/experiments/clear')
+def clear_experiment_history(current: Workspace = Depends(personal_workspace)):
+    with submission_lock:
+        if db.has_active_experiment(current.owner):
+            raise HTTPException(409, '请等待正在运行的实验完成或取消后再清理历史')
+        db.clear_experiments(current.owner)
+    return {'ok': True}
+
+
+@app.get('/api/workspace/export')
+def export_workspace(current: Workspace = Depends(personal_workspace)):
+    records = {
+        name: db.all_items(name, current.owner)
+        for name in ('datasets', 'models', 'experiments', 'settings', 'predictions')
+    }
+    archive_file = tempfile.SpooledTemporaryFile(max_size=16 * 1024 * 1024, mode='w+b')
+    with zipfile.ZipFile(archive_file, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
+        for dataset in records['datasets']:
+            source = dataset_path(dataset['id'], current.owner)
+            if source.is_file():
+                relative = f'datasets/{dataset["id"]}.csv'
+                frame = dataframe(dataset, current.owner)
+                archive.writestr(relative, frame.attrs.get('csv_source') or frame.to_csv(index=False))
+                dataset['artifact'] = relative
+        for model in records['models']:
+            source = Path(model['path']) if model.get('path') else None
+            if source and source.is_file():
+                relative = f'models/{Path(model["id"]).name}{source.suffix}'
+                archive.write(source, relative)
+                model['artifact'] = relative
+            model.pop('path', None)
+        for prediction in records['predictions']:
+            source = prediction_path(current.owner, prediction['id'])
+            if source.is_file():
+                relative = f'predictions/{Path(prediction["id"]).name}.csv'
+                archive.write(source, relative)
+                prediction['artifact'] = relative
+        archive.writestr('workspace.json', json.dumps(
+            {'format_version': 2, 'exported_at': db.now(), 'records': records},
+            ensure_ascii=False, indent=2,
+        ))
+    archive_file.seek(0)
+
+    def content():
+        try:
+            while chunk := archive_file.read(1024 * 1024):
+                yield chunk
+        finally:
+            archive_file.close()
+
+    return StreamingResponse(content(), media_type='application/zip',
+                             headers={'Content-Disposition': 'attachment; filename="driftsentinel-workspace.zip"'})
+
+
+def inspect_restored_onnx(path, record, saved_mapping):
+    from .onnx_model import validate_mapping
+
+    with onnx_worker({**record, 'path': str(path), 'kind': 'onnx-inspect'}) as worker:
+        _, info = worker.receive()
+    if saved_mapping is None:
+        return {'onnx': info}
+    mapping = OnnxMapping.model_validate(saved_mapping)
+    return {'onnx': info, 'onnxMapping': mapping.model_dump(), 'features': validate_mapping(info, mapping)}
+
+
+@app.post('/api/workspace/import')
+def import_workspace(file: UploadFile = File(...), restore_rules: bool = Form(False),
+                     current: Workspace = Depends(personal_workspace)):
+    if not file.filename or not file.filename.lower().endswith('.zip'):
+        raise HTTPException(422, '请选择 DriftSentinel 导出的工作区 ZIP。')
+    if not file.size or file.size > MAX_ARCHIVE_BYTES:
+        raise HTTPException(422, '请选择非空且不超过 512 MB 的工作区 ZIP。')
+    try:
+        return restore_workspace(file.file, current.owner, restore_rules, dataset_path=dataset_path,
+                                 prediction_path=prediction_path, inspect_onnx=inspect_restored_onnx)
+    except FileExistsError as error:
+        raise HTTPException(409, '恢复文件与工作区中的文件冲突，本次导入未写入记录。') from error
 
 
 @app.get('/api/experiments/{key}')
@@ -622,7 +727,7 @@ def calibrate_batches(key: str, payload: BatchCalibrationRequest, current: Works
 def cancel(key: str, current: Workspace = Depends(workspace)):
     item=require('experiments',key,current.owner)
     event=cancellations.get(key)
-    if event:
+    if event and item['status'] in ('queued', 'running'):
         event.set()
     return {'ok':True,'status':item['status']}
 
@@ -678,6 +783,9 @@ def export(key: str, format: str='yaml', current: Workspace = Depends(workspace)
         if not result:
             raise HTTPException(409,'实验尚未完成')
         compare=item['request'].get('mode')=='compare'
+        method_labels = {'ks': 'KS', 'chi_square': '卡方'}
+        def cell(value):
+            return str(value).replace('|','\\|').replace('\n',' ')
         lines=[f'# {item["name"]}',f'\n- 模式：{"实际数据对比" if compare else "模拟压力测试"}',
                f'- 基准数据：{item["datasetName"]}（{result["rows"]} 行）',
                f'- 模型：{item["modelName"]} {item["modelVersion"] or ""}']
@@ -690,13 +798,24 @@ def export(key: str, format: str='yaml', current: Workspace = Depends(workspace)
             metrics=r['evaluation']['metrics'] if r['evaluation'] else None
             lines.append(f'| {r["name"]} | {r["maxPsi"]:.4f} | {metrics["f1"] if metrics else "无标签/模型"} | {r["f1Drop"] if r["f1Drop"] is not None else "—"} |')
         if compare:
-            def cell(value):
-                return str(value).replace('|','\\|').replace('\n',' ')
-            lines.extend(['\n| 字段 | PSI | p 值 | 基准缺失率 | 待检测缺失率 | 风险 |','|---|---:|---:|---:|---:|---|'])
+            lines.extend(['\n| 字段 | PSI | p 值 | 基准缺失率 | 待检测缺失率 | 风险 | 检验说明 |','|---|---:|---:|---:|---:|---|---|'])
             for field in result['scenarios'][0]['fields']:
                 pvalue=f'{field["pvalue"]:.6g}' if field['pvalue'] is not None else '—'
-                lines.append(f'| {cell(field["name"])} | {field["psi"]:.4f} | {pvalue} | {field["referenceMissing"]:.1%} | {field["missing"]:.1%} | { {"stable":"稳定","warning":"关注","critical":"严重"}[field["risk"]] } |')
+                note = field.get('methodNote') or method_labels.get(field['method'], '—')
+                lines.append(f'| {cell(field["name"])} | {field["psi"]:.4f} | {pvalue} | {field["referenceMissing"]:.1%} | {field["missing"]:.1%} | { {"stable":"稳定","warning":"关注","critical":"严重"}[field["risk"]] } | {cell(note)} |')
             lines.extend(f'\n- {warning}' for warning in result.get('warnings',[]))
+        else:
+            risk_labels = {'stable': '稳定', 'warning': '关注', 'critical': '严重'}
+            for scenario in result['scenarios']:
+                top_fields = sorted(scenario['fields'], key=lambda field: field['psi'], reverse=True)[:5]
+                lines.extend([
+                    f'\n## {cell(scenario["name"])} · PSI 最高的字段',
+                    '\n| 字段 | PSI | 风险 | 检验说明 |',
+                    '|---|---:|---|---|',
+                ])
+                for field in top_fields:
+                    note = field.get('methodNote') or method_labels.get(field['method'], '—')
+                    lines.append(f'| {cell(field["name"])} | {field["psi"]:.4f} | {risk_labels[field["risk"]]} | {cell(note)} |')
         content='\n'.join(lines); ext='md'; media='text/markdown'
     else:
         rules=(db.get('settings','rules',current.owner) or {}).get('value',item['request']['rules'])

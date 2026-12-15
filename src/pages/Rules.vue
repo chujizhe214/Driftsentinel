@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
-import { defaultRules, guest, store, saveRules, notify } from '../store'
-import { download, number, percent } from '../api'
+import { guest, store, saveRules, notify } from '../store'
+import { download, percent } from '../api'
 import Icon from '../components/Icon.vue'
 const draft = reactive({ ...store.rules })
 watch(
@@ -62,10 +62,6 @@ const fields = [
     step: 0.01,
   },
 ]
-function useDefaults() {
-  const { warning, critical, pvalue, missing } = defaultRules
-  Object.assign(draft, { warning, critical, pvalue, missing })
-}
 async function save() {
   if (guest.value) return
   busy.value = true
@@ -85,7 +81,7 @@ async function save() {
     <div>
       <p class="eyebrow">MONITORING CONFIGURATION</p>
       <h1>监控规则</h1>
-      <p>保存离线实验的告警规则，生成后续线上监控可用的配置。</p>
+      <p>保存后的规则用于新实验及配置导出</p>
     </div>
     <div class="header-actions">
       <button
@@ -110,12 +106,6 @@ async function save() {
         保存规则
       </button>
     </div>
-  </div>
-  <div class="info-strip blue mb-20">
-    <Icon name="info" />
-    <span>
-      此处配置的是离线压力测试与未来监控规则，第一版不持续接收生产流量。保存后的规则用于新实验及配置导出，历史实验仍保留原有的检测结论。
-    </span>
   </div>
   <div v-if="error" class="error-box mb-20" role="alert">{{ error }}</div>
   <div class="grid two">
@@ -174,54 +164,7 @@ async function save() {
         </button>
       </form>
     </section>
-    <div class="stack">
-      <section class="panel">
-        <header class="panel-head">
-          <h2>当前生效规则</h2>
-        </header>
-        <div class="panel-body">
-          <div class="kv">
-            <span>PSI 预警 / 严重</span>
-            <strong class="mono">
-              {{ number(store.rules.warning, 2) }} / {{ number(store.rules.critical, 2) }}
-            </strong>
-          </div>
-          <div class="kv">
-            <span>KS / 卡方</span>
-            <strong class="mono">BH p &lt; {{ store.rules.pvalue }}</strong>
-          </div>
-          <div class="kv">
-            <span>默认缺失率上限</span>
-            <strong>{{ percent(store.rules.missing) }}</strong>
-          </div>
-          <div class="kv">
-            <span>预测正类比例变化</span>
-            <strong>{{ (store.rules.prediction_change * 100).toFixed(1) }}pp</strong>
-          </div>
-          <div class="kv">
-            <span>F1 影响标准</span>
-            <strong>{{ (store.rules.impact * 100).toFixed(1) }}pp</strong>
-          </div>
-          <div class="kv">
-            <span>监控窗口 / 最小样本</span>
-            <strong>{{ store.rules.window }} / {{ store.rules.min_samples }}</strong>
-          </div>
-        </div>
-      </section>
-      <section class="panel">
-        <header class="panel-head"><h2>数据监控默认值</h2></header>
-        <div class="panel-body">
-          <p class="small muted">
-            从 PSI ≥ {{ number(defaultRules.warning, 2) }}（严重 ≥
-            {{ number(defaultRules.critical, 2) }}）、 BH p &lt; {{ defaultRules.pvalue }}、缺失率
-            &gt; {{ percent(defaultRules.missing, 0) }} 开始监控数据。 有真实标签时，F1
-            下降告警按单独的影响标准触发。
-          </p>
-          <button v-if="!guest" type="button" class="btn subtle mt-16" @click="useDefaults">
-            填入数据监控默认值
-          </button>
-        </div>
-      </section>
+    <div v-if="draft.field_missing?.length || draft.psi_performance?.length" class="stack">
       <section v-if="draft.field_missing?.length" class="panel">
         <header class="panel-head"><h2>字段缺失率规则</h2></header>
         <div class="panel-body">
@@ -278,19 +221,6 @@ async function save() {
               移除 PSI 性能预警
             </button>
           </div>
-        </div>
-      </section>
-      <section class="panel">
-        <header class="panel-head"><h2>为你的模型校准阈值</h2></header>
-        <div class="panel-body">
-          <p class="small muted">
-            用带标签的真实批次或压力测试选阈并复测。通过复测的候选会显示检出和告警表现，可手动采用。
-          </p>
-          <RouterLink :to="{ path: '/', query: { tab: 'calibration' } }" class="btn subtle mt-16">
-            <Icon name="target" :size="14" />
-            前往阈值校准
-            <Icon name="arrow" :size="13" />
-          </RouterLink>
         </div>
       </section>
     </div>

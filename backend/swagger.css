@@ -1,0 +1,88 @@
+body {
+  background: #f7f8fa;
+}
+
+.swagger-ui .info a {
+  color: #4b6072;
+}
+
+.swagger-ui .info .title small {
+  background: #e7eaee;
+}
+
+.swagger-ui .info .title small pre {
+  color: #46515e;
+}
+
+.swagger-ui .info .title small.version-stamp {
+  background: #e2ebe5;
+}
+
+.swagger-ui .info .title small.version-stamp pre {
+  color: #3b5d4a;
+}
+
+.swagger-ui .opblock[class] {
+  --method-ink: #46515e;
+  --method-fill: #ebedf0;
+  --method-line: #cdd3da;
+  background: #fff;
+  border-color: #d7dce2;
+  box-shadow: none;
+}
+
+.swagger-ui .opblock.opblock-get {
+  --method-ink: #35526b;
+  --method-fill: #e7edf4;
+  --method-line: #c8d4e0;
+}
+
+.swagger-ui .opblock.opblock-post {
+  --method-ink: #365b4b;
+  --method-fill: #e6ede8;
+  --method-line: #c7d6cc;
+}
+
+.swagger-ui .opblock.opblock-patch {
+  --method-ink: #3b5d60;
+  --method-fill: #e5edef;
+  --method-line: #c5d5d8;
+}
+
+.swagger-ui .opblock.opblock-put {
+  --method-ink: #695438;
+  --method-fill: #f0ebdf;
+  --method-line: #ddd2be;
+}
+
+.swagger-ui .opblock.opblock-delete {
+  --method-ink: #784a52;
+  --method-fill: #f2e7e9;
+  --method-line: #decbd0;
+}
+
+.swagger-ui .opblock[class] .opblock-summary {
+  border-color: #d7dce2;
+}
+
+.swagger-ui .opblock[class] .opblock-summary:hover {
+  background: #f4f6f8;
+}
+
+.swagger-ui .opblock[class] .opblock-summary-method {
+  background: var(--method-fill);
+  box-shadow: inset 0 0 0 1px var(--method-line);
+  color: var(--method-ink);
+  text-shadow: none;
+}
+
+.swagger-ui .opblock .opblock-section-header {
+  background: #f4f6f8;
+  box-shadow: none;
+}
+
+.swagger-ui .btn.execute {
+  background: #4b6072;
+  border-color: #4b6072;
+  color: #fff;
+}

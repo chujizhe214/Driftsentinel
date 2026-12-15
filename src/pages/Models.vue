@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, reactive, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api, post, date, download } from '../api'
 import {
@@ -15,6 +15,7 @@ import {
 import type { Model, OnnxMapping } from '../types'
 import Icon from '../components/Icon.vue'
 import Modal from '../components/Modal.vue'
+import { captureModalOrigin, type ModalOrigin } from '../modalOrigin'
 const adding = ref(false),
   saving = ref(false),
   error = ref(''),
@@ -22,24 +23,37 @@ const adding = ref(false),
   deleting = ref('')
 const templateStep = ref<'choose' | 'reminder' | null>(null)
 const supportsProbability = ref(false)
-const templateReminder = ref<HTMLParagraphElement>()
 const templateNextButton = ref<HTMLButtonElement>()
 const detailId = ref('')
 const detail = computed(() => store.models.find((model) => model.id === detailId.value))
 const baselineModel = ref<Model | null>(null)
 const baselineId = ref('')
+const modalOrigin = shallowRef<ModalOrigin>()
+const addTrigger = ref<HTMLButtonElement>()
 const sources = { builtin: '内置可复现模型', adapter: '本地 Python 适配器', joblib: '本地模型文件', onnx: 'ONNX 模型文件' }
 const route = useRoute()
 const router = useRouter()
-async function showTemplateReminder() {
-  templateStep.value = 'reminder'
-  await nextTick()
-  templateReminder.value?.focus()
+function openDetail(id: string, event: MouseEvent) {
+  modalOrigin.value = captureModalOrigin(event)
+  detailId.value = id
 }
-async function returnToTemplateChoice() {
+function openDelete(id: string, event: MouseEvent) {
+  modalOrigin.value = captureModalOrigin(event)
+  deleting.value = id
+}
+function openTemplate(event: MouseEvent) {
+  modalOrigin.value = captureModalOrigin(event)
+  templateStep.value = 'choose'
+}
+function showTemplateReminder(event: MouseEvent) {
+  modalOrigin.value = captureModalOrigin(event, modalOrigin.value)
+  templateStep.value = 'reminder'
+}
+async function returnToTemplateChoice(event: MouseEvent) {
+  modalOrigin.value = captureModalOrigin(event, modalOrigin.value)
   templateStep.value = 'choose'
   await nextTick()
-  templateNextButton.value?.focus()
+  templateNextButton.value?.focus({ preventScroll: true })
 }
 function downloadTemplate() {
   download(`/api/adapter-template?probability=${supportsProbability.value}`)
@@ -65,7 +79,8 @@ const canSave = computed(
     form.positive_class.trim() && form.negative_class.trim() &&
     form.positive_class !== form.negative_class,
 )
-function openAdd() {
+function openAdd(origin?: ModalOrigin) {
+  modalOrigin.value = origin
   if (!canUploadJoblib.value) source.value = 'onnx'
   modelFile.value = undefined
   adding.value = true
@@ -81,7 +96,9 @@ function useModel(id: string) {
   store.activeModelId = id
   notify('已选择模型，请返回工作台运行实验')
 }
-async function add() {
+async function add(event: SubmitEvent) {
+  const submitter = event.submitter instanceof HTMLElement ? event.submitter : null
+  const nextOrigin = captureModalOrigin(submitter, modalOrigin.value)
   saving.value = true
   error.value = ''
   try {
@@ -102,7 +119,7 @@ async function add() {
     store.importedPredictions = null
     store.activeModelId = item.id
     adding.value = false
-    if (item.kind === 'onnx') openMapping(item)
+    if (item.kind === 'onnx') openMapping(item, nextOrigin)
     else notify('模型已登记，请用基准数据校验输出')
     form.name = ''
     form.path = ''
@@ -132,8 +149,9 @@ const mappingReady = computed(() => {
     (columns) => columns.every((name) => available.has(name)) && new Set(columns).size === columns.length,
   ) && (!matrixOutput.value || draft.probability_column !== null)
 })
-function openMapping(item: Model) {
+function openMapping(item: Model, origin?: ModalOrigin) {
   if (!item.onnx) return
+  modalOrigin.value = origin
   error.value = ''
   mappingDatasetId.value = store.activeDatasetId
   const existing = item.onnxMapping
@@ -181,12 +199,19 @@ async function saveMapping() {
     saving.value = false
   }
 }
-watch(() => route.query.add, (choice) => {
-  if (choice !== 'onnx' || guest.value) return
-  source.value = 'onnx'
-  openAdd()
-  void router.replace({ query: {} })
-}, { immediate: true })
+watch(
+  () => route.query.add,
+  async (choice) => {
+    if (choice !== 'onnx' || guest.value) return
+    const bounds = window.history.state?.modelDialogBounds as ModalOrigin['bounds'] | undefined
+    await nextTick()
+    if (route.path !== '/models' || route.query.add !== choice) return
+    source.value = 'onnx'
+    openAdd(bounds ? { bounds, returnFocus: addTrigger.value } : undefined)
+    void router.replace({ query: {}, state: { modelDialogBounds: null } })
+  },
+  { immediate: true },
+)
 function missingModelInputs(model: Model) {
   const error = model.lastValidation?.error || ''
   const marker = '模型缺少输入字段'
@@ -198,7 +223,8 @@ function missingModelInputs(model: Model) {
     .split(/[、，,]\s*/)
     .filter(Boolean)
 }
-function openBaselineSelection(model: Model) {
+function openBaselineSelection(model: Model, event: MouseEvent) {
+  modalOrigin.value = captureModalOrigin(event, detailId.value ? modalOrigin.value : undefined)
   baselineId.value = store.activeDatasetId
   detailId.value = ''
   baselineModel.value = model
@@ -267,11 +293,7 @@ async function remove() {
       </p>
     </div>
     <div v-if="!guest" class="header-actions">
-      <button v-if="!online" class="btn" @click="templateStep = 'choose'">
-        <Icon name="download" :size="14" />
-        适配器模板
-      </button>
-      <button class="btn primary" @click="openAdd">
+      <button ref="addTrigger" class="btn primary" @click="openAdd(captureModalOrigin($event))">
         <Icon name="plus" :size="14" />
         接入模型
       </button>
@@ -306,7 +328,7 @@ async function remove() {
             class="icon-btn"
             title="模型详情"
             :aria-label="'模型详情：' + m.name"
-            @click="detailId = m.id"
+            @click="openDetail(m.id, $event)"
           >
             <Icon name="info" :size="14" />
           </button>
@@ -316,7 +338,7 @@ async function remove() {
             class="icon-btn"
             :title="'删除 ' + m.name"
             :aria-label="'删除 ' + m.name"
-            @click="deleting = m.id"
+            @click="openDelete(m.id, $event)"
           >
             <Icon name="trash" :size="14" />
           </button>
@@ -353,7 +375,7 @@ async function remove() {
         </div>
       </div>
       <div class="card-actions">
-        <button v-if="m.kind === 'onnx'" class="btn sm" @click="openMapping(m)">
+        <button v-if="m.kind === 'onnx'" class="btn sm" @click="openMapping(m, captureModalOrigin($event))">
           配置输入输出
         </button>
         <button
@@ -394,7 +416,7 @@ async function remove() {
           <button
             class="link-button model-baseline-link"
             :disabled="!!validating"
-            @click="openBaselineSelection(m)"
+            @click="openBaselineSelection(m, $event)"
           >
             选择匹配的基准数据
             <Icon name="arrow" :size="12" />
@@ -404,53 +426,20 @@ async function remove() {
       <button
         v-else-if="m.lastValidation?.error"
         class="link-button mt-12"
-        @click="detailId = m.id"
+        @click="openDetail(m.id, $event)"
       >
         查看校验失败原因
       </button>
     </section>
   </div>
-  <section v-if="!online" class="panel mt-20">
-    <header class="panel-head">
-      <h2>准备一个模型适配器</h2>
-      <span class="tag gray">本地执行</span>
-    </header>
-    <div class="panel-body grid two">
-      <div>
-        <ol class="adapter-steps">
-          <li>下载模板时选择模型是否支持概率预测，将文件放到你的模型文件旁。</li>
-          <li>
-            在适配器中加载模型，提供
-            <code>predict(X)</code>
-            。
-          </li>
-          <li>
-            使用
-            <code>Path(__file__).parent</code>
-            解析模型路径。
-          </li>
-          <li>填写 Python 文件绝对路径，并用基准数据校验输出。</li>
-        </ol>
-        <p class="small muted mt-16">
-          内置模型使用在独立训练集上训练的逻辑回归，预处理与权重固定，实验中不重新训练。
-        </p>
-        <p class="small muted mt-12">
-          模板以 joblib / scikit-learn
-          为例。其他框架需修改加载和预测代码；有概率接口时选择“支持概率预测”，下载文件会额外包含
-          predict_proba(X)。
-        </p>
-      </div>
-      <pre class="code-block">
-from pathlib import Path
-from joblib import load
-
-model = load(Path(__file__).parent / "model.joblib")
-
-def predict(X):
-    return model.predict(X)</pre>
-    </div>
-  </section>
-  <Modal v-if="detail" :title="detail.name + ' · 模型详情'" @close="detailId = ''">
+  <p v-if="!online" class="small muted mt-20">
+    需要自定义预测逻辑？
+    <button type="button" class="link-button" @click="openTemplate">
+      下载适配器模板
+      <Icon name="arrow" :size="13" />
+    </button>
+  </p>
+  <Modal v-if="detail" :title="detail.name + ' · 模型详情'" :origin="modalOrigin" @close="detailId = ''">
     <div class="kv">
       <span>模型来源</span>
       <strong>{{ sources[detail.kind] }}</strong>
@@ -486,7 +475,7 @@ def predict(X):
         <button
           class="link-button model-baseline-link"
           :disabled="!!validating"
-          @click="openBaselineSelection(detail)"
+          @click="openBaselineSelection(detail, $event)"
         >
           选择匹配的基准数据
           <Icon name="arrow" :size="12" />
@@ -501,7 +490,7 @@ def predict(X):
     </p>
     <p v-if="detail.filename" class="small muted mono mt-12 model-path">{{ detail.filename }}</p>
   </Modal>
-  <Modal v-if="baselineModel" title="配置基准数据" @close="baselineModel = null">
+  <Modal v-if="baselineModel" title="配置基准数据" :origin="modalOrigin" @close="baselineModel = null">
     <div class="form-field">
       <label for="validation-baseline">基准数据集</label>
       <select id="validation-baseline" v-model="baselineId">
@@ -521,7 +510,9 @@ def predict(X):
   </Modal>
   <Modal
     v-if="templateStep"
+    :key="templateStep"
     :title="templateStep === 'choose' ? '下载适配器模板' : '下载后请修改模型文件名'"
+    :origin="modalOrigin"
     @close="templateStep = null"
   >
     <fieldset v-if="templateStep === 'choose'" class="template-options">
@@ -565,13 +556,34 @@ def predict(X):
         请按模型实际能力选择。模板不能给模型增加概率预测能力，下载后仍需配置模型文件、输入字段和训练时的预处理。
       </span>
     </div>
-    <template v-else>
-      <p ref="templateReminder" tabindex="-1">
-        下载后，将适配器和模型文件放在同一目录。打开适配器，把加载代码中的
-        <code>model.joblib</code>
+    <ol v-else class="adapter-steps">
+      <li>
+        <p data-modal-initial-focus tabindex="-1">
+          下载后，将适配器和模型文件放在同一目录。模板以 joblib / scikit-learn 为例，其他框架需修改加载和预测代码。
+        </p>
+      </li>
+      <li>
+        使用 <code>Path(__file__).parent</code> 定位模型文件，将 <code>model.joblib</code>
         改为实际模型文件名（含扩展名）。
+      </li>
+      <li>
+        在适配器中加载模型并实现 <code>predict(X)</code>。选择概率模板时，模板还会包含
+        <code>predict_proba(X)</code>。
+      </li>
+      <li>在「接入模型」中填写适配器的绝对路径，并用基准数据校验输出。</li>
+    </ol>
+    <template v-if="templateStep === 'reminder'">
+      <pre class="code-block mt-16">
+from pathlib import Path
+from joblib import load
+
+model = load(Path(__file__).parent / "model.joblib")
+
+def predict(X):
+    return model.predict(X)</pre>
+      <p class="small muted mt-12">
+        内置模型使用独立训练集训练，预处理与权重固定，实验中不重新训练。
       </p>
-      <p class="muted mt-12">保存后，在「接入模型」中填写适配器的绝对路径。</p>
     </template>
     <template #footer>
       <template v-if="templateStep === 'choose'">
@@ -593,6 +605,7 @@ def predict(X):
   <Modal
     v-if="adding"
     :title="online ? '接入模型' : '接入本地模型'"
+    :origin="modalOrigin"
     @close="!saving && (adding = false)"
   >
     <form id="adapter-form" @submit.prevent="add">
@@ -670,7 +683,7 @@ def predict(X):
       </button>
     </template>
   </Modal>
-  <Modal v-if="mappingModel && mappingDraft" title="配置 ONNX 输入和输出" @close="!saving && (mappingModel = null)">
+  <Modal v-if="mappingModel && mappingDraft" title="配置 ONNX 输入和输出" :origin="modalOrigin" @close="!saving && (mappingModel = null)">
     <form id="onnx-mapping-form" @submit.prevent="saveMapping">
       <div class="form-field">
         <label for="onnx-baseline">用于映射和校验的基准数据</label>
@@ -728,8 +741,8 @@ def predict(X):
       <button class="btn primary" form="onnx-mapping-form" type="submit" :disabled="!mappingReady || saving">保存并校验输出</button>
     </template>
   </Modal>
-  <Modal v-if="deleting" title="移除模型登记" @close="deleting = ''">
-    <p class="muted">
+  <Modal v-if="deleting" title="移除模型登记" confirmation="trash" :origin="modalOrigin" @close="deleting = ''">
+    <p>
       {{
         store.models.find((model) => model.id === deleting)?.kind === 'joblib'
           ? '移除模型登记及工作台保存的模型副本。原始文件和历史结果会保留。'
@@ -737,8 +750,8 @@ def predict(X):
       }}
     </p>
     <template #footer>
-      <button class="btn" @click="deleting = ''">取消</button>
-      <button class="btn danger" @click="remove">确认移除</button>
+      <button class="btn" data-modal-initial-focus @click="deleting = ''">取消</button>
+      <button class="btn primary" @click="remove">确认移除</button>
     </template>
   </Modal>
 </template>

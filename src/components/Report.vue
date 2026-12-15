@@ -1,14 +1,31 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 import type { Experiment } from '../types'
 import { number, download, date } from '../api'
 import { chartPalette } from '../chartPalette'
+import { experimentConclusion } from '../experimentConclusion'
 import { notify, store } from '../store'
 import Icon from './Icon.vue'
 const props = defineProps<{ experiment: Experiment }>()
+const reportId = useId()
+const exportFormats = [
+  { format: 'report', label: '实验报告（Markdown）' },
+  { format: 'yaml', label: '监控配置（YAML）' },
+  { format: 'json', label: '监控配置（JSON）' },
+] as const
+const exportOpen = ref(false)
+const exportButton = ref<HTMLButtonElement>()
+const exportUrl = computed(() => `/api/experiments/${props.experiment.id}/export?format=`)
 const format = ref('yaml')
 const code = ref('')
 const error = ref('')
+const previewExpanded = ref(false)
+const previewElement = ref<HTMLPreElement>()
+const previewAtTop = ref(true)
+const previewLimit = 12
+const codeLines = computed(() => code.value.split('\n'))
+const canExpandPreview = computed(() => codeLines.value.length > previewLimit)
+const previewCollapsed = computed(() => canExpandPreview.value && !previewExpanded.value)
 const comparing = computed(() => props.experiment.request.mode === 'compare')
 const observed = computed(() => props.experiment.result!.scenarios[0]!)
 const changed = computed(() => observed.value.fields.filter((f) => f.risk !== 'stable').length)
@@ -18,49 +35,97 @@ const driftOnly = computed(() =>
     (s) => s.maxPsi >= props.experiment.request.rules.warning && s.impacted === false,
   ),
 )
-const worst = computed(
-  () => [...affected.value].sort((a, b) => (b.f1Drop || 0) - (a.f1Drop || 0))[0],
-)
+const conclusion = computed(() => experimentConclusion(props.experiment))
+watch([exportUrl, format], () => {
+  previewExpanded.value = false
+  resetPreviewScroll()
+})
 watch(
-  () => [props.experiment.id, format.value, JSON.stringify(store.rules)],
-  async () => {
+  [exportUrl, format, () => JSON.stringify(store.rules)],
+  async ([url, previewFormat], _, onCleanup) => {
+    const controller = new AbortController()
+    onCleanup(() => controller.abort())
+    error.value = ''
+    code.value = ''
     try {
-      error.value = ''
-      const res = await fetch(
-        `/api/experiments/${props.experiment.id}/export?format=${format.value}`,
-      )
+      const res = await fetch(url + previewFormat, { signal: controller.signal })
       if (!res.ok) throw new Error('读取配置失败')
-      code.value = await res.text()
+      const content = await res.text()
+      if (!controller.signal.aborted) code.value = content
     } catch (e) {
-      error.value = String(e)
+      if (!controller.signal.aborted) error.value = String(e)
     }
   },
   { immediate: true },
 )
+function closeExport() {
+  if (!exportOpen.value) return
+  exportOpen.value = false
+  exportButton.value?.focus()
+}
+function closeExportOnBlur(event: FocusEvent) {
+  if (!(event.currentTarget as HTMLElement).contains(event.relatedTarget as Node | null)) {
+    exportOpen.value = false
+  }
+}
+function downloadExport(exportFormat: (typeof exportFormats)[number]['format']) {
+  closeExport()
+  download(exportUrl.value + exportFormat)
+}
+function resetPreviewScroll() {
+  if (previewElement.value) previewElement.value.scrollTop = 0
+  previewAtTop.value = true
+}
+function togglePreview() {
+  previewExpanded.value = !previewExpanded.value
+  resetPreviewScroll()
+}
 async function copy() {
   try {
     await navigator.clipboard.writeText(code.value)
     notify('配置已复制')
   } catch {
-    notify('无法复制，请使用下载按钮保存配置', true)
+    notify('无法复制，请从导出菜单下载配置', true)
   }
 }
 </script>
 <template>
   <div class="stack">
-    <section class="panel">
+    <section class="panel report-panel">
       <header class="panel-head">
         <div>
           <h2>实验报告</h2>
           <p>{{ experiment.name }} · {{ date(experiment.createdAt) }}</p>
         </div>
-        <button
-          class="btn sm"
-          @click="download(`/api/experiments/${experiment.id}/export?format=report`)"
-        >
-          <Icon name="download" :size="13" />
-          下载报告
-        </button>
+        <div class="report-export" @focusout="closeExportOnBlur" @keydown.esc="closeExport">
+          <button
+            ref="exportButton"
+            type="button"
+            class="btn primary"
+            :aria-expanded="exportOpen"
+            :aria-controls="reportId + '-exports'"
+            @click="exportOpen = !exportOpen"
+          >
+            导出
+            <Icon name="chevron" :size="13" />
+          </button>
+          <div
+            v-show="exportOpen"
+            :id="reportId + '-exports'"
+            class="report-export-options"
+            role="group"
+            aria-label="导出格式"
+          >
+            <button
+              v-for="option in exportFormats"
+              :key="option.format"
+              type="button"
+              @click="downloadExport(option.format)"
+            >
+              {{ option.label }}
+            </button>
+          </div>
+        </div>
       </header>
       <div class="panel-body">
         <div class="grid four mb-20">
@@ -109,47 +174,9 @@ async function copy() {
             。该结果不单独证明模型性能下降。
           </p>
         </div>
-        <div class="verdict" :class="worst ? 'red' : 'blue'">
-          <h4>
-            {{
-              worst
-                ? comparing
-                  ? '本次已标注数据的性能差异'
-                  : '最需要关注的受控场景'
-                : '当前性能结论'
-            }}
-          </h4>
-          <p v-if="worst">
-            {{ worst.name }}，F1 下降
-            <span class="text-danger">{{ ((worst.f1Drop ?? 0) * 100).toFixed(2) }} 个百分点</span>
-            ，最大 PSI
-            <span :style="{ color: chartPalette.psi }">{{ number(worst.maxPsi) }}</span>
-            。优先关注 {{ worst.field }} 的数据质量与分布变化。
-          </p>
-          <p v-else-if="comparing && observed.f1Drop !== null">
-            待检测 F1
-            <span :style="{ color: chartPalette.f1 }">
-              {{ number(observed.evaluation?.metrics?.f1) }}
-            </span>
-            ，{{
-              observed.f1Drop === 0
-                ? '与基准持平'
-                : `比基准${observed.f1Drop < 0 ? '上升' : '下降'} ${Math.abs(observed.f1Drop * 100).toFixed(2)} 个百分点`
-            }}。{{
-              -observed.f1Drop >= experiment.request.rules.impact
-                ? 'F1 上升达到变化阈值。'
-                : 'F1 变化未达阈值。'
-            }}
-          </p>
-          <p v-else>
-            {{
-              experiment.result?.baseline?.metrics
-                ? comparing
-                  ? '两份数据需要分别提供有效真实标签，才能确认是否达到设定 F1 下降标准；结果分析中可查看各自的指标。'
-                  : '当前场景中没有达到设定 F1 下降标准的结果。可以增加变化强度或扩大场景覆盖后继续实验。'
-                : '两批都提供预测和有效真实标签后，可以比较性能变化。'
-            }}
-          </p>
+        <div class="verdict" :class="conclusion.impacted ? 'red' : 'blue'">
+          <h4>{{ conclusion.title }}</h4>
+          <p>{{ conclusion.text }}。{{ conclusion.detail }}</p>
         </div>
         <div v-if="!comparing && driftOnly.length" class="verdict green">
           <h4>漂移显著不一定意味着性能下降</h4>
@@ -169,20 +196,6 @@ async function copy() {
         </header>
         <div class="panel-body">
           <div class="kv">
-            <span>模型</span>
-            <strong>{{ experiment.modelName }} · {{ experiment.modelVersion || '—' }}</strong>
-          </div>
-          <div class="kv">
-            <span>基准数据</span>
-            <strong>{{ experiment.datasetName }}</strong>
-          </div>
-          <div class="kv">
-            <span>{{ comparing ? '待检测数据' : '随机种子' }}</span>
-            <strong>
-              {{ comparing ? experiment.currentDatasetName : experiment.request.seed }}
-            </strong>
-          </div>
-          <div class="kv">
             <span>监控字段</span>
             <strong>{{ experiment.result!.fields }} 个</strong>
           </div>
@@ -197,14 +210,7 @@ async function copy() {
             </span>
           </div>
           <div class="flex mt-16">
-            <button
-              class="btn primary"
-              @click="download(`/api/experiments/${experiment.id}/export?format=${format}`)"
-            >
-              <Icon name="download" />
-              下载 {{ format.toUpperCase() }}
-            </button>
-            <button class="btn" :disabled="!code" @click="copy">
+            <button type="button" class="btn" :disabled="!code" @click="copy">
               <Icon name="copy" />
               复制配置
             </button>
@@ -222,8 +228,10 @@ async function copy() {
             <button
               v-for="f in ['yaml', 'json']"
               :key="f"
+              type="button"
               class="pill"
               :class="{ active: format === f }"
+              :aria-pressed="format === f"
               @click="format = f"
             >
               {{ f.toUpperCase() }}
@@ -232,9 +240,98 @@ async function copy() {
         </header>
         <div class="panel-body">
           <div v-if="error" class="error-box">{{ error }}</div>
-          <pre v-else class="code-block">{{ code || '正在生成配置…' }}</pre>
+          <template v-else>
+            <div
+              class="config-preview"
+              :class="{
+                'config-preview-collapsed': previewCollapsed,
+                'config-preview-faded': previewCollapsed && previewAtTop,
+              }"
+            >
+              <pre
+                :id="reportId + '-preview'"
+                ref="previewElement"
+                class="code-block"
+                tabindex="0"
+                aria-label="配置预览内容"
+                @scroll="previewAtTop = ($event.currentTarget as HTMLElement).scrollTop <= 1"
+                >{{ code || '正在生成配置…' }}</pre>
+            </div>
+            <button
+              v-if="canExpandPreview"
+              type="button"
+              class="link-button mt-12"
+              :aria-expanded="previewExpanded"
+              :aria-controls="reportId + '-preview'"
+              @click="togglePreview"
+            >
+              {{ previewExpanded ? '收起' : `展开全部（${codeLines.length} 行）` }}
+            </button>
+          </template>
         </div>
       </section>
     </div>
   </div>
 </template>
+<style scoped>
+.report-panel {
+  overflow: visible;
+}
+.report-export {
+  position: relative;
+  flex-shrink: 0;
+}
+.report-export > button[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.report-export-options {
+  position: absolute;
+  z-index: 2;
+  inset: calc(100% + 6px) 0 auto auto;
+  width: max-content;
+  padding: 4px;
+  border: 1px solid var(--control-line);
+  border-radius: 6px;
+  background: var(--raised);
+  box-shadow: 0 8px 20px #0006;
+}
+.report-export-options button {
+  display: block;
+  width: 100%;
+  padding: 8px 12px;
+  text-align: left;
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+}
+.report-export-options button:hover,
+.report-export-options button:focus-visible {
+  color: var(--ink);
+  background: var(--hover);
+}
+.config-preview {
+  position: relative;
+}
+.config-preview .code-block {
+  max-height: none;
+}
+.config-preview-collapsed .code-block {
+  box-sizing: content-box;
+  max-height: calc(v-bind(previewLimit) * 1lh);
+  overscroll-behavior-y: contain;
+}
+.config-preview .code-block:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.config-preview-faded::after {
+  content: '';
+  position: absolute;
+  inset: auto 1px 1px;
+  height: 3rem;
+  border-radius: 0 0 5px 5px;
+  background: linear-gradient(transparent, var(--field));
+  pointer-events: none;
+}
+</style>

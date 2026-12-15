@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   store,
@@ -12,6 +12,7 @@ import {
   compatible,
   modelInputProblem,
   scenarioMeta,
+  deduplicateScenarios,
   loadDemo,
   run,
   cancel,
@@ -31,6 +32,7 @@ import WorkflowLinks from '../components/WorkflowLinks.vue'
 import Results from '../components/Results.vue'
 import Calibration from '../components/Calibration.vue'
 import Report from '../components/Report.vue'
+import { captureModalOrigin, type ModalOrigin } from '../modalOrigin'
 const route = useRoute(),
   router = useRouter()
 const tab = ref(String(route.query.tab || 'config'))
@@ -50,6 +52,30 @@ const activeTabIndex = computed(() => tabs.findIndex((item) => item.id === tab.v
 const completed = computed(() =>
   store.current?.status === 'completed' && store.current.result ? store.current : null,
 )
+const completedModel = computed(() => {
+  const experiment = completed.value
+  if (!experiment) return ''
+  const name = experiment.request.model_id === 'bank-logistic-v1' ? '逻辑回归' : experiment.modelName
+  return experiment.modelVersion ? `${name} v${experiment.modelVersion}` : name
+})
+const completedSummary = computed(() => {
+  const experiment = completed.value
+  if (!experiment?.result) return ''
+  const { request, result } = experiment
+  const lines = [`基准数据：${experiment.datasetName}（${result.rows.toLocaleString()} 行）`]
+  if (experiment.currentDatasetName) {
+    lines.push(
+      `待检测数据：${experiment.currentDatasetName}（${result.currentRows?.toLocaleString() ?? '—'} 行）`,
+    )
+  }
+  lines.push(
+    `特征：${result.fields} 个`,
+    `目标字段：${request.label || '未选择标签'}${request.label ? ' · 二分类' : ''}`,
+    `模型：${completedModel.value}`,
+  )
+  if (!experiment.currentDatasetName) lines.push(`随机种子：${request.seed}`)
+  return lines.join('\n')
+})
 const progressPercent = computed(() => Math.floor(store.progress))
 const runMessage = computed(() => store.current?.message || '正在提交实验…')
 const canCancel = computed(
@@ -64,20 +90,37 @@ const canAddMissingScenario = computed(
 )
 function addMissingScenario() {
   if (!canAddMissingScenario.value) return
-  const original = store.scenarios.find((scenario) => scenario.type === 'missing')
+  const missing = new Map<string, number[]>()
+  for (const scenario of store.scenarios) {
+    if (scenario.type !== 'missing') continue
+    const strengths = missing.get(scenario.field) ?? []
+    strengths.push(scenario.strength)
+    missing.set(scenario.field, strengths)
+  }
+  const count = (field: string) => missing.get(field)?.length ?? 0
+  const field = fields.value.reduce((first, candidate) =>
+    count(candidate.name) < count(first.name) ? candidate : first,
+  )
+  const strengths = missing.get(field.name) ?? []
+  const limit = scenarioMeta.missing.max
+  const preferred = Math.min(limit, Math.max(0, ...strengths) + 25)
+  let strength = strengths.includes(preferred)
+    ? [25, 50, 75, limit].find((value) => !strengths.includes(value)) ?? limit
+    : preferred
+  while (strengths.includes(strength)) strength -= 1
   store.scenarios.push({
     id: 'missing-' + crypto.randomUUID(),
     type: 'missing',
-    field:
-      fields.value.find((field) => field.name === original?.field)?.name || fields.value[0].name,
-    strength: 50,
+    field: field.name,
+    strength,
     category: null,
     enabled: true,
   })
 }
-const scenarioCount = computed(
-  () => 1 + selectedCount.value * (store.sweep ? 3 : 1) + (store.combine ? 1 : 0),
-)
+const scenarioCount = computed(() => {
+  const unique = deduplicateScenarios(store.scenarios).filter((scenario) => scenario.enabled).length
+  return 1 + unique * (store.sweep ? 3 : 1) + (store.combine ? 1 : 0)
+})
 const comparing = computed(() => store.mode === 'compare')
 const imported = computed(() => comparing.value ? store.importedPredictions : null)
 const maxSamples = computed(() => (guest.value ? 3000 : 50000))
@@ -109,6 +152,8 @@ const configLabels = {
 }
 type ConfigPanel = keyof typeof configLabels
 const configPanel = ref<ConfigPanel | null>(null)
+const modalOrigin = shallowRef<ModalOrigin>()
+const modelPage = { path: '/models', query: { add: 'onnx' } }
 const predictionTables = ref<PredictionTable[]>([])
 const predictionLoading = ref(false)
 const predictionUpload = ref('')
@@ -134,11 +179,11 @@ const predictionReady = computed(() => {
         !!table && columns.every((name) => table.columns.includes(name)) && new Set(columns).size === columns.length
     })
 })
-async function openPredictions() {
+async function openPredictions(event: MouseEvent) {
   predictionDraft.value = imported.value ? JSON.parse(JSON.stringify(imported.value)) : {
     reference: emptyBatch(), current: emptyBatch(), positive_class: '1', negative_class: '0',
   }
-  openConfig('predictions')
+  openConfig('predictions', event)
   predictionLoading.value = true
   try {
     predictionTables.value = await api<PredictionTable[]>('/predictions')
@@ -206,8 +251,6 @@ const runProblem = computed<{ message: string; panel: ConfigPanel } | null>(() =
     if (!Number.isInteger(store.seed) || store.seed < 0 || store.seed > 4294967295)
       return { message: '随机种子须为 0 到 4,294,967,295 之间的整数。', panel: 'scenarios' }
   }
-  if (!store.experimentName.trim())
-    return { message: '请输入本次实验的名称。', panel: comparing.value ? 'observed' : 'scenarios' }
   return null
 })
 const canRun = computed(
@@ -262,13 +305,21 @@ const nodes = computed(() => {
   }
   return comparing.value ? [baseline, observed, adapter] : [baseline, adapter, scenarios]
 })
-function openConfig(panel: ConfigPanel) {
+function openConfig(panel: ConfigPanel, event: MouseEvent) {
+  modalOrigin.value = captureModalOrigin(event, configPanel.value ? modalOrigin.value : undefined)
   importError.value = ''
   configPanel.value = panel
 }
 function closeConfig() {
   if (predictionUpload.value) return
   configPanel.value = null
+}
+function openModelPage(event: MouseEvent) {
+  if (event.metaKey || event.altKey || event.ctrlKey || event.shiftKey || event.button !== 0) return
+  event.preventDefault()
+  const origin = captureModalOrigin(event)
+  closeConfig()
+  void router.push({ ...modelPage, state: { modelDialogBounds: origin?.bounds ?? null } })
 }
 function changeMode(mode: 'stress' | 'compare') {
   if (mode === 'compare' && guest.value) {
@@ -308,7 +359,7 @@ async function importDataset(event: Event, role: 'reference' | 'current') {
 function candidates(s: Scenario) {
   return fields.value.filter((f) =>
     s.type === 'categorical'
-      ? f.type === 'categorical' && f.unique > 1
+      ? f.type === 'categorical' && f.unique > 1 && f.unique <= 50
       : s.type === 'missing'
         ? true
         : f.type === 'numeric',
@@ -317,6 +368,49 @@ function candidates(s: Scenario) {
 function categories(s: Scenario) {
   return fields.value.find((f) => f.name === s.field)?.categories || []
 }
+const previewNumber = new Intl.NumberFormat('zh-CN', { maximumSignificantDigits: 4 })
+function scenarioPreview(s: Scenario) {
+  const field = fields.value.find((item) => item.name === s.field)
+  if (!field) return ''
+  const ratio = s.strength / 100
+  const samples = Number(store.samples)
+  const rows = Number.isInteger(samples) && samples > 0 ? samples : null
+  const format = (value: number) => previewNumber.format(value)
+  switch (s.type) {
+    case 'mean_shift': {
+      const mean = field.mean
+      if (mean == null) return ''
+      const shifted = mean + (Math.abs(mean) || field.std || 1) * ratio
+      return `均值约 ${format(mean)} → ${format(shifted)}`
+    }
+    case 'variance':
+      return field.std == null
+        ? ''
+        : `标准差约 ${format(field.std)} → ${format(field.std * Math.sqrt(1 + ratio))}`
+    case 'missing': {
+      const share = percent(Math.max(field.missing, ratio))
+      const change = `缺失率约 ${percent(field.missing)} → ${share}`
+      if (rows === null) return change
+      const added = Math.max(0, Math.round(rows * ratio) - Math.round(rows * field.missing))
+      return `${change}，约新增 ${added.toLocaleString()} 行缺失`
+    }
+    case 'categorical': {
+      const category = field.categories?.find((item) => item.name === s.category)
+      return category
+        ? `${category.name} 约 ${percent(category.share)} → ${percent(ratio)}，整行重采样，保持字段配对`
+        : ''
+    }
+    case 'outlier': {
+      const spread = field.std === 0 ? '5–10 个单位' : '5–10 个标准差'
+      return rows === null
+        ? ''
+        : `约 ${Math.round(rows * ratio).toLocaleString()} 行注入偏离均值 ${spread}的值`
+    }
+  }
+}
+const scenarioPreviews = computed(() =>
+  Object.fromEntries(store.scenarios.map((s) => [s.id, s.enabled ? scenarioPreview(s) : ''])),
+)
 function changeField(s: Scenario) {
   if (s.type === 'categorical') s.category = categories(s)[0]?.name || null
 }
@@ -367,9 +461,14 @@ function activate(id: string) {
         <Icon name="reset" :size="14" />
         加载示例
       </button>
-      <button class="btn" :disabled="!completed" @click="activate('report')">
-        <Icon name="download" :size="14" />
-        导出监控配置
+      <button
+        class="btn"
+        title="前往报告与导出"
+        :disabled="!completed"
+        @click="activate('report')"
+      >
+        <Icon name="file" :size="14" />
+        查看导出
       </button>
       <button v-if="tab !== 'config'" class="btn success" :disabled="!canRun" @click="run()">
         <Icon
@@ -415,7 +514,7 @@ function activate(id: string) {
       </p>
     </div>
   </section>
-  <div class="summary-bar">
+  <div v-if="tab === 'config'" class="summary-bar">
     <div class="summary-cell">
       <span>基准数据集</span>
       <strong>
@@ -429,13 +528,13 @@ function activate(id: string) {
     </div>
     <div class="summary-cell">
       <span>特征</span>
-      <strong>{{ fields.length }} columns</strong>
+      <strong>{{ fields.length }} 个</strong>
     </div>
     <div class="summary-cell">
       <span>目标字段</span>
       <strong>
         {{ dataset?.label || '未选择标签' }}
-        <small v-if="dataset?.label" class="summary-qualifier">/ binary</small>
+        <small v-if="dataset?.label" class="summary-qualifier">· 二分类</small>
       </strong>
     </div>
     <div class="summary-cell">
@@ -513,7 +612,7 @@ function activate(id: string) {
           :aria-label="'配置' + configLabels[node.id]"
           aria-haspopup="dialog"
           :disabled="store.running || uploading || updatingLabel"
-          @click="openConfig(node.id)"
+          @click="openConfig(node.id, $event)"
         >
           <span class="workflow-icon"><Icon :name="node.icon" :size="20" /></span>
           <span class="workflow-node-copy">
@@ -598,7 +697,7 @@ function activate(id: string) {
             v-else-if="runProblem"
             class="link-button workflow-run-fix"
             :disabled="uploading || updatingLabel"
-            @click="openConfig(runProblem.panel)"
+            @click="openConfig(runProblem.panel, $event)"
           >
             打开{{ configLabels[runProblem.panel] }}设置
             <Icon name="arrow" :size="12" />
@@ -620,22 +719,21 @@ function activate(id: string) {
     </div>
   </section>
   <template v-else-if="completed">
-    <div class="info-strip mb-20">
+    <div class="info-strip mb-20 experiment-strip">
       <Icon name="clock" :size="13" />
-      <span>
-        实验：<strong>{{ completed.name }}</strong> · 基准 {{ completed.datasetName
-        }}{{
-          completed.currentDatasetName
-            ? ' → 待检测 ' + completed.currentDatasetName
-            : ' · 模拟压力测试'
-        }}
-        · {{ completed.modelName }}
+      <span class="experiment-summary" :title="completedSummary">
+        {{ tab === 'calibration' ? '当前实验：' : '实验：' }}<strong>{{ completed.name }}</strong>
+        <template v-if="tab !== 'calibration'">
+          · 基准 {{ completed.datasetName }}
+          <template v-if="completed.currentDatasetName"> → 待检测 {{ completed.currentDatasetName }}</template>
+          · {{ completedModel }}
+        </template>
       </span>
-      <RouterLink to="/history" class="link-button" style="margin-left: auto; white-space: nowrap">
+      <RouterLink to="/history" class="link-button">
         切换实验
       </RouterLink>
     </div>
-    <Results v-if="tab === 'results'" :experiment="completed" />
+    <Results v-if="tab === 'results'" :experiment="completed" @calibrate="activate('calibration')" />
     <Calibration v-else-if="tab === 'calibration'" :key="completed.id" :experiment="completed" />
     <Report v-else :experiment="completed" />
   </template>
@@ -656,7 +754,14 @@ function activate(id: string) {
       </button>
     </div>
   </section>
-  <Modal v-if="configPanel" :title="'配置' + configLabels[configPanel]" :wide="configPanel === 'predictions'" @close="closeConfig">
+  <Modal
+    v-if="configPanel"
+    :key="configPanel"
+    :title="'配置' + configLabels[configPanel]"
+    :wide="configPanel === 'predictions'"
+    :origin="modalOrigin"
+    @close="closeConfig"
+  >
     <template v-if="configPanel === 'baseline'">
       <div class="flex between">
         <div class="field-label field-label-with-help">
@@ -790,7 +895,7 @@ function activate(id: string) {
           id="comparison-name"
           v-model="store.experimentName"
           maxlength="100"
-          placeholder="例如 11 月 18 日业务数据检测"
+          placeholder="留空时按运行时间自动命名"
         />
       </div>
     </template>
@@ -956,6 +1061,12 @@ function activate(id: string) {
               {{ c.name }} · 基准 {{ percent(c.share, 0) }}
             </option>
           </select>
+          <p
+            v-if="s.type === 'categorical' && fields.some((field) => field.type === 'categorical' && field.unique > 50)"
+            class="small muted mt-8"
+          >
+            高基数类别字段仅提供 PSI，不参与类别比例场景。
+          </p>
           <div class="range-track">
             <input
               v-model.number="s.strength"
@@ -970,6 +1081,9 @@ function activate(id: string) {
             <span>{{ scenarioMeta[s.type].unit }}</span>
             <span>{{ scenarioMeta[s.type].min }}% — {{ scenarioMeta[s.type].max }}%</span>
           </div>
+          <p v-if="scenarioPreviews[s.id]" class="small muted mt-8">
+            {{ scenarioPreviews[s.id] }}
+          </p>
         </div>
       </div>
       <button
@@ -1023,6 +1137,8 @@ function activate(id: string) {
         <span>
           运行 0.5× / 1× / 1.5× 强度梯度
           <br />
+          <span class="muted">同一字段想测多档强度？勾选即可自动运行三档。</span>
+          <br />
           <span class="muted">含对照组共 {{ scenarioCount }} 个实验场景</span>
         </span>
       </label>
@@ -1040,7 +1156,7 @@ function activate(id: string) {
           id="experiment-name"
           v-model="store.experimentName"
           maxlength="100"
-          placeholder="给本次实验命名"
+          placeholder="留空时按运行时间自动命名"
         />
       </div>
     </template>
@@ -1057,12 +1173,20 @@ function activate(id: string) {
       </button>
     </div>
     <template #footer>
-      <RouterLink v-if="configPanel === 'model'" :to="guest ? '/models' : { path: '/models', query: { add: 'onnx' } }" class="btn" @click="closeConfig">
-        <Icon :name="guest ? 'layers' : 'plus'" :size="14" />
-        {{ guest ? '查看可用模型' : '接入我的模型' }}
-      </RouterLink>
+      <template v-if="configPanel === 'model'">
+        <RouterLink v-if="guest" to="/models" class="btn" @click="closeConfig">
+          <Icon name="layers" :size="14" />
+          查看可用模型
+        </RouterLink>
+        <RouterLink v-else :to="modelPage" custom v-slot="{ href }">
+          <a :href="href" class="btn" aria-haspopup="dialog" @click="openModelPage">
+            <Icon name="plus" :size="14" />
+            接入我的模型
+          </a>
+        </RouterLink>
+      </template>
       <template v-if="configPanel === 'predictions'">
-        <button class="btn" :disabled="!!predictionUpload" @click="openConfig('model')">返回模型选择</button>
+        <button class="btn" :disabled="!!predictionUpload" @click="openConfig('model', $event)">返回模型选择</button>
         <button class="btn primary" :disabled="!predictionReady || !!predictionUpload" @click="applyPredictions">使用两批预测</button>
       </template>
       <button v-else class="btn primary" @click="closeConfig">完成配置</button>
@@ -1071,6 +1195,25 @@ function activate(id: string) {
 </template>
 
 <style scoped>
+.experiment-strip > svg,
+.experiment-strip > .link-button {
+  flex-shrink: 0;
+}
+.experiment-strip > .link-button {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.experiment-summary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 700px) {
+  .experiment-summary {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
 .workflow-diagram {
   display: grid;
   grid-template-columns: minmax(0, 300px) minmax(48px, 1fr) minmax(0, 280px);

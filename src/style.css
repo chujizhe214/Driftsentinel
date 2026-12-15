@@ -318,10 +318,6 @@ small {
   font-weight: 600;
   margin-top: 3px;
 }
-.workspace-select > svg {
-  margin-left: auto;
-  color: var(--quiet);
-}
 .nav-caption {
   font-size: 10px;
   color: var(--quiet);
@@ -1704,10 +1700,10 @@ td strong {
   max-height: 90vh;
   display: flex;
   flex-direction: column;
-  border-radius: 11px;
+  border-radius: 14px;
   border: 1px solid var(--control-line);
   background: var(--surface);
-  box-shadow: var(--shadow);
+  box-shadow: 0 20px 64px #0009;
 }
 .modal.wide {
   width: min(1000px, 100%);
@@ -1717,22 +1713,29 @@ td strong {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
   border-bottom: 1px solid var(--line);
 }
 .modal-head h2 {
-  font-size: 14px;
-  font-weight: 550;
+  font-size: 16px;
+  font-weight: 650;
   color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.modal-head > button {
+  flex: none;
 }
 .modal-body {
   padding: 21px;
   overflow: auto;
+  overscroll-behavior: contain;
 }
 .modal-footer {
   padding: 14px 21px;
   border-top: 1px solid var(--line);
   display: flex;
   justify-content: flex-end;
+  flex-wrap: wrap;
   gap: 8px;
 }
 .toast-stack {

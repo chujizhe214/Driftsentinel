@@ -143,6 +143,7 @@ export interface Detection {
   type: string
   psi: number
   method: string
+  methodNote?: string | null
   statistic: number | null
   pvalue: number | null
   adjustedPvalue?: number | null
@@ -150,7 +151,7 @@ export interface Detection {
   missingThreshold?: number
   referenceMissing: number
   risk: 'critical' | 'warning' | 'stable'
-  distribution: { labels: string[]; reference: number[]; current: number[]; psi: number }
+  distribution: { labels: string[]; reference?: number[]; current: number[]; psi: number }
 }
 export interface ScenarioResult {
   id: string
@@ -193,6 +194,7 @@ export interface Result {
   baseline: Evaluation | null
   pvalueCorrection?: 'benjamini-hochberg'
   scenarios: ScenarioResult[]
+  referenceDistributions?: Record<string, { labels: string[]; values: number[] }>
   calibration: CalibrationResult
   duration: number
   rows: number

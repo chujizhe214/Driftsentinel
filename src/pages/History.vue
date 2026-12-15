@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import type { ChartConfiguration } from 'chart.js'
 import { guest, online, store, openExperiment, refreshExperiments, notify, run } from '../store'
@@ -9,13 +9,20 @@ import type { Experiment } from '../types'
 import Chart from '../components/Chart.vue'
 import Icon from '../components/Icon.vue'
 import Modal from '../components/Modal.vue'
+import { captureModalOrigin, type ModalOrigin } from '../modalOrigin'
 const router = useRouter()
 const search = ref(''),
   status = ref('all'),
   page = ref(1),
   deleting = ref(''),
   opening = ref(''),
-  refreshing = ref(false)
+  refreshing = ref(false),
+  trendExpanded = ref(false)
+const modalOrigin = shallowRef<ModalOrigin>()
+function openDelete(id: string, event: MouseEvent) {
+  modalOrigin.value = captureModalOrigin(event)
+  deleting.value = id
+}
 const labels: Record<string, string> = {
   completed: '已完成',
   running: '运行中',
@@ -54,7 +61,7 @@ const trendEntries = computed(() =>
         e.status === 'completed' && e.summary && (e.request.mode ?? 'stress') === trendMode.value,
     )
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
-    .slice(0, 12)
+    .slice(0, 5)
     .reverse(),
 )
 const trendSelection = ref('')
@@ -168,9 +175,9 @@ async function rerun(e: Experiment) {
   store.samples = p.samples || 1000
   store.sweep = p.sweep
   store.combine = p.combine ?? false
-  store.experimentName = e.name + ' · 复现'
+  store.experimentName = ''
   await router.push('/')
-  await run({ ...p, name: store.experimentName })
+  await run({ ...p, name: `${e.name.slice(0, 95)} · 复现` })
 }
 async function refresh() {
   refreshing.value = true
@@ -262,52 +269,65 @@ async function remove() {
   <section class="panel mb-20 history-trend">
     <header class="panel-head">
       <div>
-        <h2>实验趋势</h2>
-        <p>{{ trendMetric.metric }} · 最近 {{ trendEntries.length }} 次已完成实验</p>
+        <h2>实验趋势 · 最近 5 次</h2>
+        <p>{{ trendMetric.metric }}</p>
       </div>
-      <div
-        class="segmented-control"
-        role="group"
-        aria-label="趋势实验模式"
-        :style="{
-          '--segment-count': trendModes.length,
-          '--selected-segment': trendModes.findIndex(({ id }) => id === trendMode),
-        }"
-      >
-        <button
-          v-for="mode in trendModes"
-          :key="mode.id"
-          type="button"
-          :aria-pressed="trendMode === mode.id"
-          @click="trendMode = mode.id"
+      <div class="history-trend-controls">
+        <div
+          v-if="trendExpanded"
+          class="segmented-control"
+          role="group"
+          aria-label="趋势实验模式"
+          :style="{
+            '--segment-count': trendModes.length,
+            '--selected-segment': trendModes.findIndex(({ id }) => id === trendMode),
+          }"
         >
-          {{ mode.label }}
+          <button
+            v-for="mode in trendModes"
+            :key="mode.id"
+            type="button"
+            :aria-pressed="trendMode === mode.id"
+            @click="trendMode = mode.id"
+          >
+            {{ mode.label }}
+          </button>
+        </div>
+        <button
+          type="button"
+          class="btn sm"
+          :aria-expanded="trendExpanded"
+          @click="trendExpanded = !trendExpanded"
+        >
+          {{ trendExpanded ? '收起' : '展开趋势' }}
         </button>
       </div>
     </header>
-    <div v-if="trendEntries.length" class="panel-body">
-      <Chart
-        :config="trendConfig"
-        :point-labels="trendEntries.map((e) => e.name)"
-        :label="trendMetric.label + ' · ' + trendMetric.metric"
-        :height="185"
-        @select="openTrendPoint"
-      />
-      <div class="history-trend-actions">
-        <div class="form-field">
-          <select v-model="trendSelection" aria-label="选择趋势实验">
-            <option v-for="entry in trendEntries" :key="entry.id" :value="entry.id">
-              {{ date(entry.createdAt) }} · {{ entry.name }}
-            </option>
-          </select>
+    <template v-if="trendExpanded">
+      <div v-if="trendEntries.length" class="panel-body">
+        <Chart
+          :config="trendConfig"
+          :point-labels="trendEntries.map((e) => e.name)"
+          :label="trendMetric.label + ' · ' + trendMetric.metric"
+          :height="185"
+          @select="openTrendPoint"
+        />
+        <div class="history-trend-actions">
+          <div class="form-field">
+            <select v-model="trendSelection" aria-label="选择趋势实验">
+              <option v-for="entry in trendEntries" :key="entry.id" :value="entry.id">
+                {{ date(entry.createdAt) }} · {{ entry.name }}
+              </option>
+            </select>
+          </div>
+          <button type="button" class="btn" :disabled="!!opening" @click="openSelectedReport">
+            <Icon name="file" :size="14" />
+            查看报告
+          </button>
         </div>
-        <button type="button" class="btn" :disabled="!!opening" @click="openSelectedReport">
-          <Icon name="file" :size="14" />
-          查看报告
-        </button>
       </div>
-    </div>
-    <p v-else class="panel-body muted">当前筛选下没有已完成的{{ trendMetric.label }}。</p>
+      <p v-else class="panel-body muted">当前筛选下没有已完成的{{ trendMetric.label }}。</p>
+    </template>
   </section>
   <section class="panel">
     <div v-if="rows.length" class="table-scroll">
@@ -388,7 +408,7 @@ async function remove() {
                   :disabled="['running', 'queued'].includes(e.status)"
                   title="删除实验"
                   aria-label="删除实验"
-                  @click="deleting = e.id"
+                  @click="openDelete(e.id, $event)"
                 >
                   <Icon name="trash" :size="14" />
                 </button>
@@ -421,11 +441,11 @@ async function remove() {
       </div>
     </div>
   </section>
-  <Modal v-if="deleting" title="删除实验记录" @close="deleting = ''">
-    <p class="muted">删除这次实验的参数和结果？此操作不会影响数据集、模型或已导出的配置。</p>
+  <Modal v-if="deleting" title="删除实验记录" confirmation="trash" :origin="modalOrigin" @close="deleting = ''">
+    <p>删除这次实验的参数和结果？此操作不会影响数据集、模型或已导出的配置。</p>
     <template #footer>
-      <button class="btn" @click="deleting = ''">取消</button>
-      <button class="btn danger" @click="remove">确认删除</button>
+      <button class="btn" data-modal-initial-focus @click="deleting = ''">取消</button>
+      <button class="btn primary" @click="remove">确认删除</button>
     </template>
   </Modal>
 </template>
@@ -437,6 +457,13 @@ async function remove() {
 }
 .history-trend .segmented-control button {
   white-space: nowrap;
+}
+.history-trend-controls {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 .history-trend-actions {
   display: flex;

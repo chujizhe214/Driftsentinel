@@ -9,6 +9,7 @@ import Icon from './Icon.vue'
 
 const props = defineProps<{
   fields: Detection[]
+  referenceDistributions?: Record<string, { labels: string[]; values: number[] }>
   rules: Rules
   comparing: boolean
   compact?: boolean
@@ -22,6 +23,7 @@ const risks = [
 ] as const
 const riskLabels = { critical: '严重', warning: '关注', stable: '稳定' }
 const filter = ref<Detection['risk'] | 'all'>('all')
+const psiSort = ref<'ascending' | 'descending'>('descending')
 const expandedField = ref<string | null>(null)
 const details = shallowReactive(new Map<string, ReturnType<typeof createDetail>>())
 const counts = computed(() => ({
@@ -30,10 +32,17 @@ const counts = computed(() => ({
   stable: props.fields.filter((field) => field.risk === 'stable').length,
 }))
 const flagged = computed(() => counts.value.critical + counts.value.warning)
+function referenceShares(field: Detection) {
+  if (field.distribution.reference) return field.distribution.reference
+  const shared = props.referenceDistributions?.[field.name]
+  return shared?.labels.join('\u0000') === field.distribution.labels.join('\u0000')
+    ? shared.values
+    : []
+}
 const fields = computed(() =>
   [...props.fields]
     .filter((field) => filter.value === 'all' || field.risk === filter.value)
-    .sort((a, b) => b.psi - a.psi)
+    .sort((a, b) => (psiSort.value === 'descending' ? b.psi - a.psi : a.psi - b.psi))
     .slice(0, props.compact ? 5 : undefined)
     .map((field) => ({
       field,
@@ -41,7 +50,7 @@ const fields = computed(() =>
       detailId: reportId + '-detail-' + encodeURIComponent(field.name),
       distributionPeak: Math.max(
         0.001,
-        ...field.distribution.reference,
+        ...referenceShares(field),
         ...field.distribution.current,
       ),
     })),
@@ -57,10 +66,11 @@ const series = computed(
 function createDetail(name: string) {
   const visible = reactive({ reference: true, current: true })
   const chart = computed<ChartConfiguration<'bar'>>(() => {
-    const distribution = props.fields.find((field) => field.name === name)?.distribution
+    const field = props.fields.find((field) => field.name === name)
+    const distribution = field?.distribution
     const datasets = series.value.map(({ key, label, color }) => ({
       label,
-      data: distribution?.[key] ?? [],
+      data: key === 'reference' && field ? referenceShares(field) : (distribution?.current ?? []),
       backgroundColor: color,
       borderRadius: 4,
       hidden: !visible[key],
@@ -93,6 +103,15 @@ function createDetail(name: string) {
 
 function setFilter(risk: typeof filter.value) {
   filter.value = risk
+  closeHiddenDetails()
+}
+
+function togglePsiSort() {
+  psiSort.value = psiSort.value === 'descending' ? 'ascending' : 'descending'
+  closeHiddenDetails()
+}
+
+function closeHiddenDetails() {
   const shown = new Set(fields.value.map(({ field }) => field.name))
   for (const name of details.keys()) {
     if (!shown.has(name)) details.delete(name)
@@ -182,9 +201,11 @@ function toggleField(name: string) {
               <span class="distribution-swatch" :style="{ backgroundColor: item.color }"></span>
               {{ item.label }}分布
             </th>
-            <th scope="col" aria-sort="descending">
-              PSI
-              <span aria-hidden="true">↓</span>
+            <th scope="col" :aria-sort="psiSort">
+              <button type="button" class="link-button" @click="togglePsiSort">
+                PSI
+                <span aria-hidden="true">{{ psiSort === 'descending' ? '↓' : '↑' }}</span>
+              </button>
             </th>
             <th scope="col">风险</th>
           </tr>
@@ -287,11 +308,15 @@ function toggleField(name: string) {
                           </p>
                         </div>
                         <dl class="drift-facts">
-                          <div class="kv">
+                          <div v-if="!field.methodNote" class="kv">
                             <dt>{{ field.method === 'ks' ? 'KS 统计量' : 'χ² 统计量' }}</dt>
                             <dd>{{ number(field.statistic) }}</dd>
                           </div>
-                          <div class="kv">
+                          <div v-if="field.methodNote" class="kv">
+                            <dt>统计说明</dt>
+                            <dd>{{ field.methodNote }}</dd>
+                          </div>
+                          <div v-if="!field.methodNote" class="kv">
                             <dt>原始 p 值</dt>
                             <dd>
                               {{
@@ -328,7 +353,7 @@ function toggleField(name: string) {
                             </dd>
                           </div>
                         </dl>
-                        <p v-if="pvalueCorrection" class="small muted drift-pvalue-note">
+                        <p v-if="pvalueCorrection && !field.methodNote" class="small muted drift-pvalue-note">
                           同批次各字段的原始 KS / 卡方 p 值经 Benjamini–Hochberg
                           方法校正后，再按校正后 p 值判断统计检验风险。
                         </p>

@@ -7,6 +7,8 @@ import pandas as pd
 from scipy.stats import chi2_contingency, ks_2samp
 from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score, roc_auc_score, roc_curve, confusion_matrix
 
+HIGH_CARDINALITY_THRESHOLD = 50
+
 
 def clean(value):
     """Convert numpy / pandas values to strictly valid JSON."""
@@ -70,6 +72,36 @@ def field_type(series):
     return 'numeric' if pd.api.types.is_numeric_dtype(series) and series.notna().any() else 'categorical'
 
 
+def reference_field(series, typ):
+    non_missing = series.dropna()
+    item = {'type': typ, 'missingCount': len(series) - len(non_missing), 'count': len(series)}
+    if typ == 'numeric':
+        values = non_missing.astype(float)
+        edges = np.unique(np.quantile(values, np.linspace(0, 1, 11))) if len(values) else np.array([])
+        item.update(values=values, edges=edges, unique=int(non_missing.nunique()))
+        if len(edges) > 1:
+            bin_edges = edges.copy()
+            bin_edges[0], bin_edges[-1] = -np.inf, np.inf
+            item['distributionCounts'] = np.histogram(values, bin_edges)[0]
+    else:
+        values = non_missing.astype(str)
+        counts = values.value_counts(sort=False).astype(int)
+        item.update(distributionCounts=counts, unique=len(counts))
+    return item
+
+
+def prepare_reference(reference, label=None, *, on_field=None):
+    prepared = {}
+    for name in reference:
+        if name == label:
+            continue
+        series = reference[name]
+        prepared[name] = reference_field(series, field_type(series))
+        if on_field:
+            on_field(len(prepared))
+    return prepared
+
+
 def profile(frame: pd.DataFrame):
     fields = []
     for name in frame:
@@ -119,6 +151,8 @@ def generate(frame, config, seed):
     elif typ == 'categorical':
         if field_type(s) != 'categorical':
             raise ValueError(f'{field} 不是类别字段')
+        if s.nunique() > HIGH_CARDINALITY_THRESHOLD:
+            raise ValueError(f'{field} 有超过 {HIGH_CARDINALITY_THRESHOLD} 个类别，仅提供 PSI，不能用于类别比例场景。')
         category = str(config.get('category', ''))
         yes = np.flatnonzero(s.fillna('∅ 缺失').astype(str).to_numpy() == category)
         no = np.flatnonzero(s.fillna('∅ 缺失').astype(str).to_numpy() != category)
@@ -133,33 +167,50 @@ def generate(frame, config, seed):
 
 
 def distribution(reference, current, typ):
+    present = current.dropna().astype(float if typ == 'numeric' else str)
+    return field_distribution(reference_field(reference, typ), present, len(current))
+
+
+def field_distribution(reference, present, current_count, current_counts=None):
+    typ = reference['type']
+    reference_count = reference['count']
+    reference_missing = reference['missingCount']
+    current_missing = current_count - len(present)
     if typ == 'numeric':
-        a, b = reference.dropna().astype(float), current.dropna().astype(float)
-        if len(a):
-            edges = np.unique(np.quantile(a, np.linspace(0, 1, 11)))
-            if len(edges) < 2:
-                value = edges[0]
-                labels = [f'< {value:.3g}', f'= {value:.3g}', f'> {value:.3g}']
-                ca = [0, len(a), 0]
-                cb = [int((b < value).sum()), int((b == value).sum()), int((b > value).sum())]
-            else:
-                labels = [f'{edges[i]:.3g}–{edges[i+1]:.3g}' for i in range(len(edges)-1)]
-                edges[0], edges[-1] = -np.inf, np.inf
-                ca = np.histogram(a, edges)[0].tolist()
-                cb = np.histogram(b, edges)[0].tolist()
+        edges = reference['edges']
+        if len(edges) == 1:
+            value = edges[0]
+            labels = [f'< {value:.3g}', f'= {value:.3g}', f'> {value:.3g}']
+            ca = [0, reference_count - reference_missing, 0]
+            cb = [int((present < value).sum()), int((present == value).sum()), int((present > value).sum())]
+        elif len(edges) > 1:
+            labels = [f'{edges[i]:.3g}–{edges[i+1]:.3g}' for i in range(len(edges)-1)]
+            bin_edges = edges.copy()
+            bin_edges[0], bin_edges[-1] = -np.inf, np.inf
+            ca = reference['distributionCounts'].tolist()
+            cb = np.histogram(present, bin_edges)[0].tolist()
         else:
             labels, ca, cb = [], [], []
     else:
-        a, b = reference.dropna().astype(str), current.dropna().astype(str)
-        categories = pd.concat([a, b]).value_counts().head(12).index.tolist()
-        labels = categories + (['其他'] if a.nunique()+b.nunique() > len(categories) else [])
-        ca = [int((a == c).sum()) for c in categories]
-        cb = [int((b == c).sum()) for c in categories]
+        reference_counts = reference['distributionCounts']
+        current_counts = current_counts if current_counts is not None else present.value_counts(sort=False).astype(int)
+        category_index = reference_counts.index.append(
+            current_counts.index.difference(reference_counts.index, sort=False)
+        )
+        combined_counts = (reference_counts.reindex(category_index, fill_value=0)
+                           + current_counts.reindex(category_index, fill_value=0))
+        # Match the tie ordering of Series.value_counts used by the original PSI calculation.
+        categories = combined_counts.sort_values(ascending=False).head(12).index.tolist()
+        labels = categories + (['其他'] if reference['unique'] + len(current_counts) > len(categories) else [])
+        ca = reference_counts.reindex(categories, fill_value=0).tolist()
+        cb = current_counts.reindex(categories, fill_value=0).tolist()
         if len(labels) > len(categories):
-            ca.append(len(a)-sum(ca)); cb.append(len(b)-sum(cb))
+            ca.append(reference_count - reference_missing - sum(ca))
+            cb.append(len(present) - sum(cb))
     labels.append('缺失')
-    ca.append(int(reference.isna().sum())); cb.append(int(current.isna().sum()))
-    pa, pb = np.array(ca, dtype=float)/len(reference), np.array(cb, dtype=float)/len(current)
+    ca.append(reference_missing)
+    cb.append(current_missing)
+    pa, pb = np.array(ca, dtype=float)/reference_count, np.array(cb, dtype=float)/current_count
     # Add epsilon then renormalize: finite PSI even for previously unseen values.
     ea, eb = np.clip(pa, 1e-6, None), np.clip(pb, 1e-6, None)
     ea /= ea.sum(); eb /= eb.sum()
@@ -206,34 +257,59 @@ def psi_performance_result(rule, values):
             'triggered': threshold_hit('psi', value, rule['threshold'])}
 
 
-def detect(reference, current, label, rules, *, on_field=None, missing_thresholds=None):
+def detect(reference, current, label, rules, *, on_field=None, missing_thresholds=None,
+           prepared_reference=None):
     missing_thresholds = missing_thresholds or {}
     fields = []
     for name in reference:
         if name == label:
             continue
         a, b = reference[name], current[name]
-        typ = field_type(a)
-        dist = distribution(a, b, typ)
+        prepared = prepared_reference[name] if prepared_reference is not None else reference_field(a, field_type(a))
+        typ = prepared['type']
+        present = b.dropna().astype(float if typ == 'numeric' else str)
+        missing_count = len(b) - len(present)
+        current_counts = present.value_counts(sort=False).astype(int) if typ == 'categorical' else None
+        dist = field_distribution(prepared, present, len(b), current_counts)
         statistic, pvalue = None, None
         method = 'ks' if typ == 'numeric' else 'chi_square'
+        method_note = None
         if typ == 'numeric':
-            numeric_a, numeric_b = a.dropna(), b.dropna()
-            if min(len(numeric_a), len(numeric_b)) >= 2:
-                res = ks_2samp(numeric_a.astype(float), numeric_b.astype(float), method='asymp')
+            if min(len(prepared['values']), len(present)) >= 2:
+                res = ks_2samp(prepared['values'], present, method='asymp')
                 statistic, pvalue = float(res.statistic), float(res.pvalue)
-        elif typ == 'categorical':
-            cats = pd.Index(pd.concat([a.fillna('∅').astype(str), b.fillna('∅').astype(str)]).unique())
-            counts = np.array([[int((x.fillna('∅').astype(str) == c).sum()) for c in cats] for x in (a,b)])
-            if len(cats) > 1:
-                statistic, pvalue, _, _ = chi2_contingency(counts, correction=False)
-                statistic, pvalue = float(statistic), float(pvalue)
-        missing = float(b.isna().mean())
+        else:
+            reference_counts = prepared['distributionCounts']
+            cats = reference_counts.index.append(
+                current_counts.index.difference(reference_counts.index, sort=False)
+            )
+            if len(cats) > HIGH_CARDINALITY_THRESHOLD:
+                method = 'psi_only'
+                method_note = '高基数类别，仅提供 PSI'
+            else:
+                if prepared['missingCount'] or missing_count:
+                    cats = cats.union(pd.Index(['∅']), sort=False)
+                reference_counts = reference_counts.reindex(cats, fill_value=0)
+                current_counts = current_counts.reindex(cats, fill_value=0)
+                if prepared['missingCount'] or missing_count:
+                    reference_counts.loc['∅'] += prepared['missingCount']
+                    current_counts.loc['∅'] += missing_count
+                if len(cats) > 1:
+                    counts = np.vstack((reference_counts.to_numpy(), current_counts.to_numpy()))
+                    expected = np.outer(counts.sum(axis=1), counts.sum(axis=0)) / counts.sum()
+                    if (expected < 5).any():
+                        method = 'psi_only'
+                        method_note = '类别期望频数过低，仅提供 PSI'
+                    else:
+                        statistic, pvalue, _, _ = chi2_contingency(counts, correction=False)
+                        statistic, pvalue = float(statistic), float(pvalue)
+        missing = missing_count / len(b)
         missing_threshold = missing_thresholds.get(name, rules['missing'])
         fields.append({'name': name, 'type': typ, 'psi': dist['psi'], 'method': method,
+                       **({'methodNote': method_note} if method_note else {}),
                        'statistic': statistic, 'pvalue': pvalue, 'missing': missing,
                        'missingThreshold': missing_threshold,
-                       'referenceMissing': float(a.isna().mean()), 'risk': 'stable',
+                       'referenceMissing': prepared['missingCount'] / len(a), 'risk': 'stable',
                        'distribution': dist})
         if on_field:
             on_field(len(fields))
@@ -513,19 +589,29 @@ def run_comparison(reference, current, model, request, progress, cancelled, *, p
     if cancelled():
         raise InterruptedError('检测已取消')
     field_count = len(ref_features.columns)
-    field_progress = 30
+    progress(30, f'正在准备基准字段统计 · 已完成 0/{field_count} 个字段')
+
+    def prepare_field(done):
+        if cancelled():
+            raise InterruptedError('检测已取消')
+        progress(30 + 10 * done // field_count,
+                 f'正在准备基准字段统计 · 已完成 {done}/{field_count} 个字段')
+
+    reference_stats = prepare_reference(ref_features, on_field=prepare_field)
+    field_progress = 40
     progress(field_progress, f'正在检测字段漂移 · 已完成 0/{field_count} 个字段')
 
     def report_field(done):
         nonlocal field_progress
         if cancelled():
             raise InterruptedError('检测已取消')
-        value = 30 + 45 * done // field_count
+        value = 40 + 35 * done // field_count
         if value > field_progress:
             field_progress = value
             progress(value, f'正在检测字段漂移 · 已完成 {done}/{field_count} 个字段')
 
     fields = detect(ref_features, cur_features, None, request['rules'], on_field=report_field,
+                    prepared_reference=reference_stats,
                     missing_thresholds=field_missing_thresholds(request['rules'], request))
     if predictor:
         progress(75, '正在评估模型在待检测数据上的表现')
@@ -652,6 +738,7 @@ def calibrate_experiment(source, configs, results, baseline, model, request, pre
         base = evaluate(frame, label, model, predictor, f1_only=True)
         if base['metrics'] is None:
             raise ValueError(f'{name}缺少可用的基准 F1。')
+        reference_stats = prepare_reference(frame, label, on_field=check_cancelled)
         scores = []
         total = len(pressure_configs)
         for i, config in enumerate(pressure_configs):
@@ -663,7 +750,8 @@ def calibrate_experiment(source, configs, results, baseline, model, request, pre
                 scores.append({**config, 'evaluation': None})
                 continue
             evaluation = evaluate(current, label, model, predictor, f1_only=True)
-            fields = detect(frame, current, label, rules, on_field=check_cancelled) if evaluation['metrics'] else []
+            fields = detect(frame, current, label, rules, on_field=check_cancelled,
+                            prepared_reference=reference_stats) if evaluation['metrics'] else []
             scores.append({**config, 'evaluation': evaluation, **scenario_signals(fields),
                            'fieldPsi': {field['name']: field['psi'] for field in fields},
                            'fieldMissing': {field['name']: field['missing'] for field in fields}})
@@ -701,18 +789,49 @@ def run_experiment(frame, model, request, progress, cancelled, *, predictor):
     if predictor:
         progress(15, '正在评估模型在基准数据上的表现')
     baseline=evaluate(frame,request['label'],model,predictor)
+    field_count = len(frame.columns) - (1 if request['label'] else 0)
+    progress(17, f'正在准备基准字段统计 · 0/{field_count} 个字段')
+
+    def prepare_field(done):
+        if cancelled():
+            raise InterruptedError('实验已取消')
+        if field_count:
+            progress(17 + 3 * done // field_count,
+                     f'正在准备基准字段统计 · {done}/{field_count} 个字段')
+
+    reference_stats = prepare_reference(frame, request['label'], on_field=prepare_field)
     configs = scenario_configs(request)
     missing_thresholds = field_missing_thresholds(request['rules'], request)
     performance_rule = psi_performance_rule(request['rules'], request)
     main_budget = 54 if baseline and baseline['metrics'] else 70
     results=[]
+    reference_distributions = {}
     for index, config in enumerate(configs):
         if cancelled():
             raise InterruptedError('实验已取消')
-        progress(20 + main_budget * index // len(configs),
-                 f'已完成 {index}/{len(configs)} 个场景 · 正在分析 {config["name"]}')
+        scenario_start = 20 + main_budget * index // len(configs)
+        progress(scenario_start,
+                 f'已完成 {index}/{len(configs)} 个场景 · 正在分析 {config["name"]} · 已完成 0/{field_count} 个字段')
         current = scenario_frame(frame, config, request['seed'])
-        fields=detect(frame,current,request['label'],request['rules'],missing_thresholds=missing_thresholds)
+
+        def report_field(done):
+            if cancelled():
+                raise InterruptedError('实验已取消')
+            scenario_progress = scenario_start + main_budget * done // (len(configs) * max(field_count, 1))
+            progress(scenario_progress,
+                     f'已完成 {index}/{len(configs)} 个场景 · 正在分析 {config["name"]} · 已完成 {done}/{field_count} 个字段')
+
+        fields=detect(frame,current,request['label'],request['rules'],on_field=report_field,
+                      prepared_reference=reference_stats,missing_thresholds=missing_thresholds)
+        for field in fields:
+            distribution = field['distribution']
+            reference_distribution = {
+                'labels': distribution['labels'],
+                'values': distribution['reference'],
+            }
+            shared = reference_distributions.setdefault(field['name'], reference_distribution)
+            if shared == reference_distribution:
+                del distribution['reference']
         evaluation=evaluate(current,request['label'],model,predictor)
         delta=baseline['metrics']['f1']-evaluation['metrics']['f1'] if baseline and baseline['metrics'] and evaluation and evaluation['metrics'] else None
         results.append({**config,'fields':fields,'evaluation':evaluation,**scenario_signals(fields),
@@ -724,5 +843,6 @@ def run_experiment(frame, model, request, progress, cancelled, *, predictor):
     progress(95, '正在汇总压力测试结果')
     return clean({'pvalueCorrection':'benjamini-hochberg',
                   'baseline':baseline,'scenarios':results,'calibration':calibrated,
+                  'referenceDistributions': reference_distributions,
                   'duration':round(time.perf_counter()-started,3),'rows':len(frame),'fields':len(frame.columns)-(1 if request['label'] else 0),
                   'assumption':'数值、缺失与极端值场景保留原始标签，仅衡量受控输入扰动下的稳健性；不代表真实线上概念漂移。'})

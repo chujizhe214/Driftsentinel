@@ -4,13 +4,22 @@ import type { ChartConfiguration } from 'chart.js'
 import type { Experiment, Metrics } from '../types'
 import { number, percent } from '../api'
 import { chartPalette } from '../chartPalette'
+import { experimentConclusion } from '../experimentConclusion'
 import Chart from './Chart.vue'
 import FieldDriftReport from './FieldDriftReport.vue'
 import HelpTip from './HelpTip.vue'
 import Icon from './Icon.vue'
 const props = defineProps<{ experiment: Experiment; compact?: boolean }>()
-const selectedId = ref('')
+const emit = defineEmits<{ calibrate: [] }>()
 const result = computed(() => props.experiment.result!)
+const conclusion = computed(() => experimentConclusion(props.experiment))
+const demoBaseline = computed(() => Boolean(result.value.baseline?.metrics) &&
+  props.experiment.request.dataset_id === 'bank-reference' &&
+  props.experiment.request.model_id === 'bank-logistic-v1' &&
+  props.experiment.request.label === 'y')
+const selectedId = ref('')
+const scenarioSort = ref<'f1Drop' | 'maxPsi'>('f1Drop')
+const scenarioSortDirection = ref<'ascending' | 'descending'>('descending')
 const comparing = computed(() => props.experiment.request.mode === 'compare')
 const imported = computed(() => !!props.experiment.request.predictions)
 watch(
@@ -25,6 +34,28 @@ watch(
 const current = computed(
   () => result.value.scenarios.find((s) => s.id === selectedId.value) || result.value.scenarios[0]!,
 )
+const sortedScenarios = computed(() => {
+  const key = scenarioSort.value
+  const direction = scenarioSortDirection.value === 'descending' ? -1 : 1
+  const scenarios = [...result.value.scenarios].sort((a, b) => {
+    const first = a[key]
+    const second = b[key]
+    if (first === null && second === null) return b.maxPsi - a.maxPsi
+    if (first === null) return 1
+    if (second === null) return -1
+    return direction * (first - second)
+  })
+  if (!props.compact) return scenarios
+  const selectedIndex = scenarios.findIndex((scenario) => scenario.id === current.value.id)
+  return selectedIndex < 7 ? scenarios.slice(0, 7) : [...scenarios.slice(0, 6), scenarios[selectedIndex]]
+})
+function sortScenarios(key: typeof scenarioSort.value) {
+  scenarioSortDirection.value =
+    scenarioSort.value === key && scenarioSortDirection.value === 'descending'
+      ? 'ascending'
+      : 'descending'
+  scenarioSort.value = key
+}
 const baseline = computed(() => result.value.baseline)
 const metrics = computed(() => current.value.evaluation?.metrics)
 function classificationRates(metrics: Metrics | null | undefined) {
@@ -297,18 +328,6 @@ const probabilities = computed<ChartConfiguration>(() => ({
 </script>
 <template>
   <div class="stack">
-    <div v-if="comparing" class="info-strip comparison-identity">
-      <Icon name="database" :size="16" />
-      <span>
-        <strong>基准：{{ experiment.datasetName }}</strong>
-        （{{ result.rows.toLocaleString() }} 行）
-        <br />
-        <strong>待检测：{{ experiment.currentDatasetName }}</strong>
-        （{{ result.currentRows?.toLocaleString() }} 行）
-        <br />
-        以下结果表示这份待检测数据相对于固定基准的变化。
-      </span>
-    </div>
     <div v-for="warning in result.warnings || []" :key="warning" class="info-strip amber">
       {{ warning }}
     </div>
@@ -373,7 +392,7 @@ const probabilities = computed<ChartConfiguration>(() => ({
             comparing && !baseline?.metrics
               ? '固定参照，使用全部样本'
               : baseline?.metrics
-                ? 'Reference dataset'
+                ? demoBaseline ? '基准数据 · 内置示例 F1 约为 0.52' : '基准数据'
                 : '需提供预测与有效真实标签'
           }}
         </p>
@@ -422,55 +441,26 @@ const probabilities = computed<ChartConfiguration>(() => ({
       </div>
       <div class="metric">
         <div class="metric-label">
-          <i class="metric-dot" :style="{ backgroundColor: chartPalette.threshold }"></i>
-          PSI 预警阈值
+          <i class="metric-dot" style="background-color: var(--amber)"></i>
+          触发规则字段
         </div>
-        <div class="metric-number" :style="{ color: chartPalette.threshold }">
-          {{ number(rule.warning, 2) }}
+        <div class="metric-number" style="color: var(--amber)">
+          {{ changed }} / {{ current.fields.length }}
         </div>
-        <p class="metric-caption">{{ changed }} / {{ current.fields.length }} 个字段需关注</p>
+        <p class="metric-caption">PSI · p 值 · 缺失率</p>
       </div>
     </div>
-    <section class="panel">
-      <header class="panel-head">
-        <div>
-          <h2>{{ comparing ? '实际数据字段漂移' : '漂移强度与模型表现' }}</h2>
-          <p v-if="comparing">
-            待检测数据相对于基准的 PSI，展示变化最大的 12 个字段；预警阈值
-            {{ number(rule.warning, 2) }}。
-          </p>
-          <p v-else>
-            {{ current.field || '对照组' }} ·
-            {{
-              experiment.request.sweep
-                ? '独立强度梯度实验，左轴为 F1，右轴为 PSI'
-                : '单强度实验，与基准对照'
-            }}
-          </p>
-        </div>
-        <Icon name="chart" class="muted" />
-      </header>
-      <div class="panel-body">
-        <Chart
-          :config="trend"
-          :label="comparing ? '实际数据字段 PSI 对比图' : '漂移强度、F1 与 PSI 双轴对比图'"
-          :height="compact ? 235 : 280"
-        />
-      </div>
-    </section>
-    <FieldDriftReport
-      :key="experiment.id + ':' + current.id"
-      :fields="current.fields"
-      :rules="rule"
-      :comparing="comparing"
-      :compact="compact"
-      :pvalue-correction="result.pvalueCorrection"
-    />
+    <div v-if="!compact" class="info-strip result-conclusion">
+      <span><strong>{{ conclusion.title }}：</strong>{{ conclusion.text }}。</span>
+      <button type="button" class="link-button" @click="emit('calibrate')">
+        下一步：校准告警阈值 →
+      </button>
+    </div>
     <section v-if="!comparing" class="panel">
       <header class="panel-head">
         <div>
           <h2>场景影响总览</h2>
-          <p>比较独立变化的结果，点击场景切换详细分析。</p>
+          <p>按 F1 下降排序，点击表头切换；点击场景查看详细分析。</p>
         </div>
         <span class="tag gray">{{ result.scenarios.length }} 个场景</span>
       </header>
@@ -479,20 +469,43 @@ const probabilities = computed<ChartConfiguration>(() => ({
           <thead>
             <tr>
               <th>场景</th>
-              <th class="num">最大 PSI</th>
+              <th
+                class="num"
+                scope="col"
+                :aria-sort="scenarioSort === 'maxPsi' ? scenarioSortDirection : undefined"
+              >
+                <button type="button" class="link-button" @click="sortScenarios('maxPsi')">
+                  最大 PSI
+                  <span aria-hidden="true">
+                    {{ scenarioSort !== 'maxPsi' ? '↕' : scenarioSortDirection === 'descending' ? '↓' : '↑' }}
+                  </span>
+                </button>
+              </th>
               <th class="num">F1</th>
               <th class="num">Recall</th>
-              <th class="num">F1 变化</th>
+              <th
+                class="num"
+                scope="col"
+                :aria-sort="scenarioSort === 'f1Drop' ? scenarioSortDirection : undefined"
+              >
+                <button
+                  type="button"
+                  class="link-button"
+                  title="按 F1 下降幅度排序"
+                  @click="sortScenarios('f1Drop')"
+                >
+                  F1 变化
+                  <span aria-hidden="true">
+                    {{ scenarioSort !== 'f1Drop' ? '↕' : scenarioSortDirection === 'descending' ? '↓' : '↑' }}
+                  </span>
+                </button>
+              </th>
               <th>F1 判定</th>
             </tr>
           </thead>
           <tbody>
             <tr
-              v-for="s in compact
-                ? [...result.scenarios]
-                    .sort((a, b) => (b.f1Drop ?? b.maxPsi) - (a.f1Drop ?? a.maxPsi))
-                    .slice(0, 7)
-                : result.scenarios"
+              v-for="s in sortedScenarios"
               :key="s.id"
               :class="{ 'selected-row': s.id === current.id }"
             >
@@ -530,6 +543,42 @@ const probabilities = computed<ChartConfiguration>(() => ({
         </table>
       </div>
     </section>
+    <section class="panel">
+      <header class="panel-head">
+        <div>
+          <h2>{{ comparing ? '实际数据字段漂移' : '漂移强度与模型表现' }}</h2>
+          <p v-if="comparing">
+            待检测数据相对于基准的 PSI，展示变化最大的 12 个字段；预警阈值
+            {{ number(rule.warning, 2) }}。
+          </p>
+          <p v-else>
+            {{ current.field || '对照组' }} ·
+            {{
+              experiment.request.sweep
+                ? '独立强度梯度实验，左轴为 F1，右轴为 PSI'
+                : '单强度实验，与基准对照'
+            }}
+          </p>
+        </div>
+        <Icon name="chart" class="muted" />
+      </header>
+      <div class="panel-body">
+        <Chart
+          :config="trend"
+          :label="comparing ? '实际数据字段 PSI 对比图' : '漂移强度、F1 与 PSI 双轴对比图'"
+          :height="compact ? 235 : 280"
+        />
+      </div>
+    </section>
+    <FieldDriftReport
+      :key="experiment.id + ':' + current.id"
+      :fields="current.fields"
+      :reference-distributions="result.referenceDistributions"
+      :rules="rule"
+      :comparing="comparing"
+      :compact="compact"
+      :pvalue-correction="result.pvalueCorrection"
+    />
     <template v-if="!compact">
       <div class="grid two">
         <section class="panel">
@@ -718,3 +767,15 @@ const probabilities = computed<ChartConfiguration>(() => ({
     </template>
   </div>
 </template>
+
+<style scoped>
+.result-conclusion {
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.result-conclusion button {
+  flex: none;
+}
+</style>

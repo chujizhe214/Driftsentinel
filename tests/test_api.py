@@ -1,4 +1,7 @@
+import io
+import json
 import time
+import zipfile
 from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
@@ -49,7 +52,14 @@ def test_full_experiment_persistence_and_exports(client):
     assert 'duration' in json_export.json()['features']
     assert 'model_weights' not in json_export.text
     assert 'monitor_window:' in client.get(f'/api/experiments/{result["id"]}/export?format=yaml').text
-    assert '# API test' in client.get(f'/api/experiments/{result["id"]}/export?format=report').text
+    report = client.get(f'/api/experiments/{result["id"]}/export?format=report').text
+    assert '# API test' in report
+    assert 'PSI 最高的字段' in report
+    assert '检验说明' in report
+    assert result['result']['referenceDistributions']['duration']
+    assert all('reference' not in field['distribution']
+               for scenario in result['result']['scenarios'] for field in scenario['fields']
+               if field['name'] == 'duration')
     assert client.get('/api/experiments').json()[0]['summary']['scenarios']==4
     again=run(client,request())
     assert again['result']['scenarios']==result['result']['scenarios']
@@ -94,6 +104,93 @@ def test_validation_errors_do_not_crash_service(client):
     assert client.put('/api/rules',json={'warning':.4,'critical':.2}).status_code==422
     assert client.post('/api/experiments',json=request(scenarios=[{'id':'bad','type':'mean_shift','field':'y','strength':20}])).status_code==422
     assert client.delete('/api/datasets/bank-reference').status_code==409
+
+
+def test_high_cardinality_field_cannot_be_used_for_categorical_scenario(client):
+    content = 'record_id,category\n' + ''.join(f'id-{index},a\n' for index in range(60))
+    dataset = client.post('/api/datasets', files={'file': ('ids.csv', content, 'text/csv')}).json()
+    response = client.post('/api/experiments', json=request(
+        dataset_id=dataset['id'], model_id=None, label=None, samples=60, sweep=False,
+        scenarios=[{'id': 'record-id', 'type': 'categorical', 'field': 'record_id',
+                    'strength': 50, 'enabled': True}],
+    ))
+    assert response.status_code == 422
+    assert '仅提供 PSI' in response.json()['detail']
+
+
+def test_workspace_backup_and_bulk_history_cleanup(client):
+    response = client.get('/api/workspace/export')
+    assert response.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+        files = archive.namelist()
+        backup = json.loads(archive.read('workspace.json'))
+    assert backup['format_version'] == 2
+    assert 'datasets/bank-reference.csv' in files
+    assert any(name.startswith('models/bank-logistic-v1.') for name in files)
+    assert backup['records']['datasets'][0]['artifact'].startswith('datasets/')
+    assert all('path' not in model for model in backup['records']['models'])
+
+    storage.put('experiments', {'id': 'active', 'status': 'running'})
+    blocked = client.post('/api/experiments/clear')
+    assert blocked.status_code == 409
+    storage.put('experiments', {'id': 'finished', 'status': 'completed'})
+    storage.put('experiments', {'id': 'active', 'status': 'completed'})
+    assert client.post('/api/experiments/clear').status_code == 200
+    assert client.get('/api/experiments').json() == []
+    assert len(client.get('/api/datasets').json()) == 1
+
+
+def test_workspace_import_restores_records_and_rolls_back_on_conflict(client):
+    content = 'value,label\n' + ''.join(f'{i},{i % 2}\n' for i in range(60))
+    dataset = client.post('/api/datasets?role=reference', files={'file': ('source.csv', content)}).json()
+    prediction = client.post('/api/predictions', files={'file': ('predictions.csv', content)}).json()
+    experiment = run(client, request(dataset_id=dataset['id'], model_id=None, label='label', sweep=False,
+                                    scenarios=[{'id': 'shift', 'type': 'mean_shift', 'field': 'value', 'strength': 20}]))
+    assert client.put('/api/rules', json={'warning': 0.25}).is_success
+    backup = client.get('/api/workspace/export').content
+
+    for url, record in (('datasets', dataset), ('predictions', prediction), ('experiments', experiment)):
+        assert client.delete(f'/api/{url}/{record["id"]}').is_success
+    assert client.put('/api/rules', json={'warning': 0.22}).is_success
+
+    prediction_file = storage.DATA_DIR / 'prediction-files' / storage.LOCAL / f'{prediction["id"]}.csv'
+    prediction_file.write_bytes(b'Existing file')
+    files = {'file': ('workspace.zip', backup)}
+    assert client.post('/api/workspace/import', files=files).status_code == 409
+    assert client.get(f'/api/datasets/{dataset["id"]}/csv').status_code == 404
+    assert not (storage.DATA_DIR / 'datasets' / f'{dataset["id"]}.pkl').exists()
+    assert client.get('/api/experiments').json() == []
+    assert client.get('/api/rules').json()['warning'] == 0.22
+    assert prediction_file.read_bytes() == b'Existing file'
+    prediction_file.unlink()
+
+    restored = client.post('/api/workspace/import', files=files, data={'restore_rules': 'false'})
+    assert restored.status_code == 200, restored.text
+    assert restored.json() == dict(datasets=1, models=0, experiments=1, settings=0, predictions=1,
+                                   existing=0, unavailable=0)
+    assert client.get(f'/api/datasets/{dataset["id"]}/csv').text == content
+    assert client.get('/api/predictions').json() == [prediction]
+    assert client.get(f'/api/experiments/{experiment["id"]}').json() == experiment
+    assert client.get('/api/rules').json()['warning'] == 0.22
+
+    repeated = client.post('/api/workspace/import', files=files, data={'restore_rules': 'true'})
+    assert repeated.json()['existing'] == 3
+    assert repeated.json()['settings'] == 1
+    assert client.get('/api/rules').json()['warning'] == 0.25
+
+    legacy = io.BytesIO()
+    with zipfile.ZipFile(legacy, 'w') as archive:
+        records = {table: [] for table in storage.TABLES}
+        records['datasets'] = [{**dataset, 'artifact': f'datasets/{dataset["id"]}.pkl'}]
+        records['experiments'] = [experiment]
+        archive.writestr('workspace.json', json.dumps({'format_version': 1, 'records': records}))
+        archive.writestr(records['datasets'][0]['artifact'], b'This is not a pickle')
+    assert client.delete(f'/api/datasets/{dataset["id"]}').is_success
+    assert client.delete(f'/api/experiments/{experiment["id"]}').is_success
+    restored = client.post('/api/workspace/import', files={'file': ('legacy.zip', legacy.getvalue())})
+    assert restored.status_code == 200, restored.text
+    assert restored.json()['unavailable'] == 1
+    assert restored.json()['experiments'] == 1
 
 
 @pytest.mark.parametrize('mode',['stress','compare'])

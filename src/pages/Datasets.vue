@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import type { Dataset, DatasetRole } from '../types'
 import { api, number, percent, date, download } from '../api'
@@ -17,6 +17,7 @@ import {
 } from '../store'
 import Icon from '../components/Icon.vue'
 import Modal from '../components/Modal.vue'
+import { captureModalOrigin, type ModalOrigin } from '../modalOrigin'
 const router = useRouter()
 const search = ref(''),
   uploading = ref(false),
@@ -24,6 +25,8 @@ const search = ref(''),
   importError = ref(''),
   importing = ref(false)
 const fileInput = ref<HTMLInputElement>()
+const uploadZone = ref<HTMLElement>()
+const modalOrigin = shallowRef<ModalOrigin>()
 const detailId = ref(''),
   editName = ref(''),
   editLabel = ref(''),
@@ -53,11 +56,12 @@ const filtered = computed(() =>
 )
 const detail = computed(() => store.datasets.find((d) => d.id === detailId.value))
 const editable = computed(() => !online.value || detail.value?.id !== 'bank-reference')
-function openImport() {
+function openImport(event: MouseEvent) {
   if (guest.value) {
     void router.push({ path: '/login', query: { next: '/datasets' } })
     return
   }
+  modalOrigin.value = captureModalOrigin(event)
   importing.value = true
   importError.value = ''
   importRole.value =
@@ -95,8 +99,12 @@ watch(detailId, () => {
   editLabel.value = item?.label || ''
   editRole.value = item ? (datasetRole(item) ?? '') : ''
 })
-async function editDatasetRole(id: string) {
+function openDetail(id: string, event: MouseEvent) {
+  modalOrigin.value = captureModalOrigin(event)
   detailId.value = id
+}
+async function editDatasetRole(id: string, event: MouseEvent) {
+  openDetail(id, event)
   await nextTick()
   roleSelect.value?.focus()
 }
@@ -115,6 +123,7 @@ async function upload(file?: File) {
     store.datasets.unshift(item)
     if (role === 'reference') selectDataset(item.id)
     if (filter.value !== 'all') filter.value = role
+    modalOrigin.value = captureModalOrigin(uploadZone.value, modalOrigin.value)
     importing.value = false
     detailId.value = item.id
     notify(`已导入 ${item.profile.rows.toLocaleString()} 行数据`)
@@ -156,6 +165,10 @@ async function save() {
   } finally {
     saving.value = false
   }
+}
+function openDelete(id: string, event: MouseEvent) {
+  modalOrigin.value = captureModalOrigin(event)
+  deleteId.value = id
 }
 async function remove() {
   try {
@@ -218,7 +231,7 @@ async function remove() {
       :key="d.id"
       class="catalog-card dataset-card"
       :class="{ active: d.id === store.activeDatasetId && datasetRole(d) === 'reference' }"
-      @click="detailId = d.id"
+      @click="openDetail(d.id, $event)"
     >
       <div class="flex between">
         <div class="file-tile"><Icon name="database" :size="19" /></div>
@@ -252,7 +265,7 @@ async function remove() {
             :disabled="assigning === d.id"
             title="修改用途"
             :aria-label="'修改用途：' + d.name"
-            @click.stop="editDatasetRole(d.id)"
+            @click.stop="editDatasetRole(d.id, $event)"
           >
             <Icon name="pencil" :size="14" />
           </button>
@@ -263,7 +276,7 @@ async function remove() {
             :disabled="assigning === d.id"
             :title="'删除 ' + d.name"
             :aria-label="'删除 ' + d.name"
-            @click.stop="deleteId = d.id"
+            @click.stop="openDelete(d.id, $event)"
           >
             <Icon name="trash" :size="14" />
           </button>
@@ -286,7 +299,7 @@ async function remove() {
         </div>
       </div>
       <div class="card-actions">
-        <button class="btn sm" @click.stop="detailId = d.id">
+        <button class="btn sm" @click.stop="openDetail(d.id, $event)">
           <Icon name="eye" :size="12" />
           数据画像
         </button>
@@ -346,7 +359,7 @@ async function remove() {
       </a>
     </div>
   </section>
-  <Modal v-if="importing" title="导入数据" @close="!uploading && (importing = false)">
+  <Modal v-if="importing" title="导入数据" :origin="modalOrigin" @close="!uploading && (importing = false)">
     <div class="form-field mb-20">
       <label for="import-role">数据集用途</label>
       <select id="import-role" v-model="importRole" :disabled="uploading">
@@ -362,6 +375,7 @@ async function remove() {
       @change="upload(($event.target as HTMLInputElement).files?.[0])"
     />
     <div
+      ref="uploadZone"
       class="upload-zone"
       :class="{ drag }"
       role="button"
@@ -391,6 +405,7 @@ async function remove() {
   <Modal
     v-if="detail"
     :title="detail.name + ' · 数据画像'"
+    :origin="modalOrigin"
     wide
     @close="!saving && (detailId = '')"
   >
@@ -513,11 +528,11 @@ async function remove() {
       </button>
     </template>
   </Modal>
-  <Modal v-if="deleteId" title="删除数据集" @close="deleteId = ''">
-    <p class="muted">删除此数据集及本地原始文件？已经完成的实验结果会保留。</p>
+  <Modal v-if="deleteId" title="删除数据集" confirmation="trash" :origin="modalOrigin" @close="deleteId = ''">
+    <p>删除此数据集及本地原始文件？已经完成的实验结果会保留。</p>
     <template #footer>
-      <button class="btn" @click="deleteId = ''">取消</button>
-      <button class="btn danger" @click="remove">确认删除</button>
+      <button class="btn" data-modal-initial-focus @click="deleteId = ''">取消</button>
+      <button class="btn primary" @click="remove">确认删除</button>
     </template>
   </Modal>
 </template>

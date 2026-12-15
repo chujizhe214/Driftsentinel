@@ -55,6 +55,75 @@ def test_identical_data_psi_zero_and_new_values_finite(frame):
     assert distribution(frame.value,shifted,'numeric')['psi']>1
 
 
+def test_vectorized_categorical_distribution_matches_legacy_psi_with_missing_and_new_categories():
+    reference = pd.Series(['a'] * 40 + ['b'] * 30 + ['c'] * 20 + [None] * 10)
+    current = pd.Series(['a'] * 25 + ['b'] * 35 + ['new'] * 25 + [None] * 15)
+    reference_values = reference.dropna().astype(str)
+    current_values = current.dropna().astype(str)
+    categories = pd.concat([reference_values, current_values]).value_counts().head(12).index.tolist()
+    labels = categories + (['其他'] if reference_values.nunique() + current_values.nunique() > len(categories) else [])
+    reference_counts = [(reference_values == category).sum() for category in categories]
+    current_counts = [(current_values == category).sum() for category in categories]
+    if len(labels) > len(categories):
+        reference_counts.append(len(reference_values) - sum(reference_counts))
+        current_counts.append(len(current_values) - sum(current_counts))
+    reference_counts.append(reference.isna().sum())
+    current_counts.append(current.isna().sum())
+    reference_share = np.asarray(reference_counts, dtype=float) / len(reference)
+    current_share = np.asarray(current_counts, dtype=float) / len(current)
+    expected_reference = np.clip(reference_share, 1e-6, None)
+    expected_current = np.clip(current_share, 1e-6, None)
+    expected_reference /= expected_reference.sum()
+    expected_current /= expected_current.sum()
+    expected = np.sum((expected_current - expected_reference)
+                      * np.log(expected_current / expected_reference))
+    actual = distribution(reference, current, 'categorical')
+    assert actual['labels'] == labels + ['缺失']
+    assert actual['reference'] == pytest.approx(reference_share)
+    assert actual['current'] == pytest.approx(current_share)
+    assert actual['psi'] == pytest.approx(expected)
+
+
+def test_high_cardinality_category_skips_chi_square_and_preserves_psi(monkeypatch):
+    import backend.analytics as analytics
+
+    reference = pd.DataFrame({'record_id': [f'id-{index}' for index in range(10_000)]})
+    current = reference.copy()
+    rules = {'warning': .2, 'critical': .3, 'pvalue': .05, 'missing': .1}
+    monkeypatch.setattr(analytics, 'chi2_contingency', lambda *_args, **_kwargs: pytest.fail('卡方检验不应运行'))
+    field = detect(reference, current, None, rules)[0]
+    assert field['method'] == 'psi_only'
+    assert field['methodNote'] == '高基数类别，仅提供 PSI'
+    assert field['statistic'] is None and field['pvalue'] is None
+    assert field['psi'] == pytest.approx(0)
+
+
+def test_sparse_categorical_expectations_skip_chi_square(frame):
+    reference = pd.DataFrame({'category': ['a'] * 45 + ['b'] * 5})
+    current = pd.DataFrame({'category': ['a'] * 45 + ['new'] * 5})
+    field = detect(reference, current, None, {
+        'warning': .2, 'critical': .3, 'pvalue': .05, 'missing': .1,
+    })[0]
+    assert field['method'] == 'psi_only'
+    assert field['methodNote'] == '类别期望频数过低，仅提供 PSI'
+    assert field['pvalue'] is None
+
+
+def test_categorical_chi_square_matches_contingency_from_value_counts():
+    from scipy.stats import chi2_contingency
+
+    reference = pd.Series(['a'] * 80 + ['b'] * 70 + [None] * 50)
+    current = pd.Series(['a'] * 60 + ['b'] * 90 + [None] * 50)
+    counts = np.array([[80, 70, 50], [60, 90, 50]])
+    expected_statistic, expected_pvalue, _, _ = chi2_contingency(counts, correction=False)
+    field = detect(reference.to_frame('category'), current.to_frame('category'), None, {
+        'warning': .2, 'critical': .3, 'pvalue': .05, 'missing': .1,
+    })[0]
+    assert field['method'] == 'chi_square'
+    assert field['statistic'] == pytest.approx(expected_statistic)
+    assert field['pvalue'] == pytest.approx(expected_pvalue)
+
+
 def test_benjamini_hochberg_adjusts_pvalues_monotonically_and_keeps_missing_values():
     adjusted = benjamini_hochberg([.01, .04, .03, .2, None])
     assert adjusted == pytest.approx([.04, 4 / 75, 4 / 75, .2, None])
@@ -283,3 +352,28 @@ def test_experiment_validates_a_usable_candidate_on_both_partitions():
     assert result['rows'] == 140
     assert result['calibration']['families']['psi']['best'] is None
     assert '至少 51 行' in result['calibration']['families']['psi']['reason']
+
+
+def test_experiment_reports_field_progress_and_honors_cancellation_during_detection(frame):
+    from backend.schemas import Rules
+
+    request = {
+        'label': 'label', 'seed': 42, 'samples': 100,
+        'scenarios': [{'id': 'missing', 'type': 'missing', 'field': 'value',
+                       'strength': 20, 'enabled': True}],
+        'sweep': False, 'rules': Rules().model_dump(),
+    }
+    messages = []
+    checks = 0
+
+    def cancelled():
+        nonlocal checks
+        checks += 1
+        return checks >= 6
+
+    with pytest.raises(InterruptedError, match='实验已取消'):
+        run_experiment(frame, None, request,
+                       lambda _progress, message: messages.append(message), cancelled,
+                       predictor=None)
+    assert any('已完成 0/2 个字段' in message for message in messages)
+    assert any('已完成 1/2 个字段' in message for message in messages)

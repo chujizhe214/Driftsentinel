@@ -34,6 +34,7 @@ def test_online_accounts_scope_data_rules_and_experiments(tmp_path, monkeypatch)
         assert guest.get('/api/rules').json()['warning'] == 0.2
         assert [row['id'] for row in guest.get('/api/datasets').json()] == ['bank-reference']
         assert guest.post('/api/datasets', files={'file': ('demo.csv', CSV)}).status_code == 401
+        assert guest.post('/api/workspace/import', files={'file': ('workspace.zip', b'')}).status_code == 401
         assert guest.put('/api/rules', json={'warning': 0.25}).status_code == 401
 
         result = guest.post('/api/experiments', json=DEMO)
@@ -66,6 +67,13 @@ def test_online_accounts_scope_data_rules_and_experiments(tmp_path, monkeypatch)
         assert bob.delete(f'/api/datasets/{dataset}').status_code == 404
         assert alice.get(f'/api/datasets/{dataset}/csv').status_code == 200
         assert bob.get('/api/datasets').headers['cache-control'] == 'no-store'
+
+        backup = alice.get('/api/workspace/export').content
+        assert alice.delete(f'/api/datasets/{dataset}').is_success
+        restored = alice.post('/api/workspace/import', files={'file': ('workspace.zip', backup)})
+        assert restored.status_code == 200, restored.text
+        assert restored.json()['datasets'] == 1
+        assert bob.get(f'/api/datasets/{dataset}/csv').status_code == 404
 
         private_run = {**DEMO, 'dataset_id': dataset, 'model_id': None, 'label': 'label',
                        'scenarios': [{**DEMO['scenarios'][0], 'field': 'value'}]}

@@ -74,7 +74,6 @@ async function signOut() {
             {{ account?.username || (guest ? '示例工作区' : '我的模型实验室') }}
           </strong>
         </div>
-        <Icon v-if="!online" name="chevron" :size="13" />
       </div>
       <p class="nav-caption">工作空间</p>
       <nav
@@ -228,6 +227,7 @@ async function signOut() {
 <style scoped>
 .workspace-name {
   min-width: 0;
+  flex: 1;
 }
 .workspace-name strong {
   overflow: hidden;

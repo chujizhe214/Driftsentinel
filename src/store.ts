@@ -44,7 +44,13 @@ export const store = reactive({
   samples: previous.samples ?? 1357,
   sweep: previous.sweep ?? true,
   combine: previous.combine ?? false,
-  experimentName: previous.experimentName || 'Bank Marketing · 稳定性实验',
+  experimentName:
+    typeof previous.experimentName === 'string' &&
+    (previous.autoNameByTime === true ||
+      (previous.experimentName !== '实际数据漂移检测' &&
+        !previous.experimentName.endsWith(' · 稳定性实验')))
+      ? previous.experimentName
+      : '',
   current: null as Experiment | null,
   currentId: previous.currentId || '',
   running: false,
@@ -220,7 +226,9 @@ export const scenarioMeta = {
 export function resetScenarios() {
   const fields = dataset.value?.profile.fields.filter((f) => f.name !== dataset.value?.label) || []
   const numeric = fields.filter((f) => f.type === 'numeric')
-  const categorical = fields.filter((f) => f.type === 'categorical' && f.unique > 1)
+  const categorical = fields.filter(
+    (f) => f.type === 'categorical' && f.unique > 1 && f.unique <= 50,
+  )
   const choose = (name: string, fallback = 0) =>
     numeric.find((f) => f.name === name)?.name || numeric[fallback]?.name || numeric[0]?.name || ''
   const cat = categorical.find((f) => f.name === 'job') || categorical[0]
@@ -284,8 +292,6 @@ export function selectCurrentDataset(id: string) {
 export function setMode(mode: 'stress' | 'compare') {
   store.mode = mode
   if (mode === 'stress' && !store.scenarios.length) resetScenarios()
-  store.experimentName =
-    mode === 'compare' ? '实际数据漂移检测' : `${dataset.value?.name || '数据'} · 稳定性实验`
 }
 export async function loadDemo() {
   if (store.running) return
@@ -313,7 +319,7 @@ export async function loadDemo() {
   store.activeModelId = 'bank-logistic-v1'
   store.seed = 42
   store.samples = dataset.value?.profile.rows || 1357
-  store.experimentName = 'Bank Marketing · 稳定性实验'
+  store.experimentName = ''
   store.sweep = true
   store.combine = false
   resetScenarios()
@@ -338,7 +344,7 @@ export async function initialize() {
         samples: 1357,
         sweep: true,
         combine: false,
-        experimentName: 'Bank Marketing · 稳定性实验',
+        experimentName: '',
         currentId: '',
       })
     }
@@ -354,6 +360,20 @@ export async function initialize() {
     store.experiments = es
     store.rules = rules
     store.health = health
+    const selectedDataset = ds.find((item) => item.id === store.activeDatasetId)
+    const categoryChoices = selectedDataset?.profile.fields.filter(
+      (field) => field.name !== selectedDataset.label && field.type === 'categorical'
+        && field.unique > 1 && field.unique <= 50,
+    ) || []
+    for (const scenario of store.scenarios) {
+      if (scenario.type !== 'categorical') continue
+      const selectedField = selectedDataset?.profile.fields.find((field) => field.name === scenario.field)
+      if (selectedField?.unique && selectedField.unique > 50) {
+        scenario.enabled = false
+        scenario.field = categoryChoices[0]?.name || ''
+        scenario.category = categoryChoices[0]?.categories?.[0]?.name || null
+      }
+    }
     if (
       store.activeDatasetId &&
       !referenceDatasets.value.some((d) => d.id === store.activeDatasetId)
@@ -431,6 +451,29 @@ async function poll(id: string, version: number) {
     notify(String(e), true)
   }
 }
+function defaultExperimentName(datasetId: string) {
+  const now = new Date()
+  const pad = (value: number) => String(value).padStart(2, '0')
+  const stamp = `${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}`
+  const name = datasetId === 'bank-reference'
+    ? 'Bank Marketing'
+    : store.datasets.find((item) => item.id === datasetId)?.name || '实验'
+  const base = `${name.slice(0, 82)} · ${stamp}`
+  const names = new Set(store.experiments.map((item) => item.name))
+  let candidate = base
+  for (let suffix = 2; names.has(candidate); suffix++) candidate = `${base}-${suffix}`
+  return candidate
+}
+export function deduplicateScenarios(scenarios: Scenario[]) {
+  const seen = new Set<string>()
+  return scenarios.filter((scenario) => {
+    if (!scenario.enabled) return true
+    const key = JSON.stringify([scenario.type, scenario.field, scenario.strength, scenario.category])
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
 export async function run(overrides?: Partial<RunRequest>) {
   if (store.running) return
   const datasetId = overrides?.dataset_id || dataset.value?.id
@@ -439,7 +482,7 @@ export async function run(overrides?: Partial<RunRequest>) {
     return
   }
   const payload: RunRequest = {
-    name: store.experimentName,
+    name: store.experimentName.trim() || defaultExperimentName(datasetId),
     dataset_id: datasetId,
     mode: store.mode,
     current_dataset_id: store.mode === 'compare' ? store.currentDatasetId || null : null,
@@ -455,6 +498,9 @@ export async function run(overrides?: Partial<RunRequest>) {
     rules: store.rules,
   }
   if (overrides?.dataset_id) Object.assign(payload, overrides)
+  const configured = payload.scenarios
+  if (payload.mode !== 'compare') payload.scenarios = deduplicateScenarios(configured)
+  const duplicates = configured.length - payload.scenarios.length
   const version = resetExperimentTracking()
   const previous = store.current
   store.current = null
@@ -463,6 +509,10 @@ export async function run(overrides?: Partial<RunRequest>) {
   try {
     const item = await post<Experiment>('/experiments', payload)
     if (version !== tracking) return
+    if (duplicates) {
+      if (configured === store.scenarios) store.scenarios = payload.scenarios
+      notify(`已合并 ${duplicates} 条重复场景，相同配置只运行一次`)
+    }
     store.experiments.unshift(item)
     await trackExperiment(item, version)
   } catch (e) {
@@ -515,6 +565,7 @@ watch(
         sweep: store.sweep,
         combine: store.combine,
         experimentName: store.experimentName,
+        autoNameByTime: true,
         currentId: store.currentId,
       }),
     )

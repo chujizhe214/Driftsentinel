@@ -78,7 +78,17 @@ def test_public_onnx_evaluates_both_batches_and_preserves_raw_missingness(online
     observed = report['scenarios'][0]
     assert observed['evaluation']['metrics']['auc'] == 1
     assert observed['fields'][0]['missing'] == pytest.approx(1 / 40)
+    backup = client.get('/api/workspace/export').content
     assert client.delete(url).status_code == 200
+    restored = client.post('/api/workspace/import', files={'file': ('workspace.zip', backup)})
+    assert restored.status_code == 200, restored.text
+    assert restored.json()['models'] == 1
+    restored_model = next(item for item in client.get('/api/models').json() if item['id'] == key)
+    assert restored_model['onnxMapping'] == mapping
+    assert restored_model['status'] == 'unvalidated'
+    assert 'path' not in restored_model
+    replayed = run(client, request(reference, current, model_id=key))
+    assert replayed['result']['scenarios'][0] == observed
 
 
 def test_onnx_rejects_non_tabular_input_and_external_weights(online_client):
