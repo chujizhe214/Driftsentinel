@@ -4,6 +4,7 @@ import type { ChartConfiguration } from 'chart.js'
 import { number, percent } from '../api'
 import { chartPalette } from '../chartPalette'
 import type { Detection, Rules } from '../types'
+import { explainRisk } from '../driftRisk'
 import Chart from './Chart.vue'
 import Icon from './Icon.vue'
 
@@ -19,19 +20,26 @@ const reportId = useId()
 const risks = [
   { id: 'critical', label: '严重', color: 'var(--critical)' },
   { id: 'warning', label: '关注', color: 'var(--amber)' },
+  { id: 'statistical', label: '仅统计显著', color: 'var(--blue)' },
   { id: 'stable', label: '稳定', color: 'var(--green)' },
 ] as const
-const riskLabels = { critical: '严重', warning: '关注', stable: '稳定' }
-const filter = ref<Detection['risk'] | 'all'>('all')
+const annotated = computed(() => props.fields.map(field => ({
+  field, ...explainRisk(field, props.rules, !!props.pvalueCorrection),
+})))
+const riskLabels = { statistical: '统计显著', critical: '严重', warning: '关注', stable: '稳定' }
+const filter = ref<(typeof risks)[number]['id'] | 'all'>('all')
+const sortByMissing = ref(false)
 const psiSort = ref<'ascending' | 'descending'>('descending')
+const query = ref('')
 const expandedField = ref<string | null>(null)
 const details = shallowReactive(new Map<string, ReturnType<typeof createDetail>>())
 const counts = computed(() => ({
   critical: props.fields.filter((field) => field.risk === 'critical').length,
-  warning: props.fields.filter((field) => field.risk === 'warning').length,
+  warning: annotated.value.filter(row => row.level === 'warning').length,
+  statistical: annotated.value.filter(row => row.level === 'statistical').length,
   stable: props.fields.filter((field) => field.risk === 'stable').length,
 }))
-const flagged = computed(() => counts.value.critical + counts.value.warning)
+const flagged = computed(() => props.fields.length - counts.value.stable)
 function referenceShares(field: Detection) {
   if (field.distribution.reference) return field.distribution.reference
   const shared = props.referenceDistributions?.[field.name]
@@ -40,12 +48,15 @@ function referenceShares(field: Detection) {
     : []
 }
 const fields = computed(() =>
-  [...props.fields]
-    .filter((field) => filter.value === 'all' || field.risk === filter.value)
-    .sort((a, b) => (psiSort.value === 'descending' ? b.psi - a.psi : a.psi - b.psi))
+  annotated.value
+    .filter(({ field }) => field.name.toLowerCase().includes(query.value.trim().toLowerCase()))
+    .filter(({ level }) => filter.value === 'all' || level === filter.value)
+    .sort(({ field: a }, { field: b }) => sortByMissing.value
+      ? (b.missing - b.referenceMissing) - (a.missing - a.referenceMissing)
+      : psiSort.value === 'descending' ? b.psi - a.psi : a.psi - b.psi)
     .slice(0, props.compact ? 5 : undefined)
-    .map((field) => ({
-      field,
+    .map(({ field, reason, level }) => ({
+      field, reason, level,
       detail: details.get(field.name),
       detailId: reportId + '-detail-' + encodeURIComponent(field.name),
       distributionPeak: Math.max(
@@ -107,6 +118,12 @@ function setFilter(risk: typeof filter.value) {
 }
 
 function togglePsiSort() {
+  if (sortByMissing.value) {
+    sortByMissing.value = false
+    psiSort.value = 'descending'
+    closeHiddenDetails()
+    return
+  }
   psiSort.value = psiSort.value === 'descending' ? 'ascending' : 'descending'
   closeHiddenDetails()
 }
@@ -133,8 +150,11 @@ function toggleField(name: string) {
 
 <template>
   <section class="panel drift-report" :aria-labelledby="reportId + '-title'">
-    <header class="panel-head">
+    <header class="panel-head wrap">
       <h2 :id="reportId + '-title'">字段漂移报告</h2>
+      <label v-if="!compact" class="form-field">
+        <input v-model="query" type="search" placeholder="搜索字段" aria-label="搜索字段" />
+      </label>
     </header>
     <div class="drift-overview">
       <div>
@@ -148,9 +168,9 @@ function toggleField(name: string) {
           <span class="small muted">字段触发检测规则</span>
         </div>
         <p class="small muted">
-          PSI 预警 ≥ {{ number(rules.warning, 2) }} · 严重 ≥ {{ number(rules.critical, 2) }}
+          PSI 预警 ≥ {{ rules.warning }} · 严重 ≥ {{ rules.critical }}
           ·
-          {{ pvalueCorrection ? 'KS / χ² p 值经 BH 校正' : '旧结果使用原始 KS / χ² p 值' }}
+          {{ pvalueCorrection ? 'KS / χ² p 值经 BH 校正' : '旧结果使用原始 KS / χ² p 值' }} · p &lt; {{ rules.pvalue }}
         </p>
       </div>
       <div>
@@ -162,6 +182,8 @@ function toggleField(name: string) {
           ></span>
         </div>
         <div class="drift-filters" role="group" aria-label="字段风险筛选">
+          <button v-if="!compact" class="btn sm" type="button" :aria-pressed="sortByMissing"
+            @click="sortByMissing = !sortByMissing">缺失率增幅 ↓</button>
           <button
             type="button"
             class="btn sm"
@@ -201,10 +223,10 @@ function toggleField(name: string) {
               <span class="distribution-swatch" :style="{ backgroundColor: item.color }"></span>
               {{ item.label }}分布
             </th>
-            <th scope="col" :aria-sort="psiSort">
+            <th scope="col" :aria-sort="sortByMissing ? 'none' : psiSort">
               <button type="button" class="link-button" @click="togglePsiSort">
                 PSI
-                <span aria-hidden="true">{{ psiSort === 'descending' ? '↓' : '↑' }}</span>
+                <span v-if="!sortByMissing" aria-hidden="true">{{ psiSort === 'descending' ? '↓' : '↑' }}</span>
               </button>
             </th>
             <th scope="col">风险</th>
@@ -212,7 +234,7 @@ function toggleField(name: string) {
         </thead>
         <tbody>
           <template
-            v-for="{ field, detail, detailId, distributionPeak } in fields"
+            v-for="{ field, level, reason, detail, detailId, distributionPeak } in fields"
             :key="field.name"
           >
             <tr :class="{ 'selected-row': expandedField === field.name }">
@@ -228,7 +250,12 @@ function toggleField(name: string) {
                   <Icon name="right" :size="13" />
                   <span>
                     <strong>{{ field.name }}</strong>
-                    <small>{{ field.type === 'numeric' ? '数值' : '类别' }}</small>
+                    <small>
+                      {{ field.type === 'numeric' ? '数值' : '类别' }}
+                      <template v-if="sortByMissing || field.missing !== field.referenceMissing">
+                        · 缺失 {{ percent(field.referenceMissing, 2) }} → {{ percent(field.missing, 2) }}
+                      </template>
+                    </small>
                   </span>
                 </button>
               </td>
@@ -242,7 +269,7 @@ function toggleField(name: string) {
                 </span>
               </td>
               <td>
-                <div class="table-bar" :class="field.risk">
+                <div class="table-bar" :class="level">
                   <small class="mono">{{ number(field.psi) }}</small>
                   <span aria-hidden="true">
                     <i
@@ -252,7 +279,9 @@ function toggleField(name: string) {
                 </div>
               </td>
               <td>
-                <span class="tag" :class="field.risk">{{ riskLabels[field.risk] }}</span>
+                <span class="tag" :class="level">{{ riskLabels[level] }}</span>
+                <small v-if="reason" class="field-reason">{{ reason }}</small>
+                <small v-else-if="field.method === 'psi_only'" class="field-reason">仅 PSI</small>
               </td>
             </tr>
             <tr v-if="detail">
@@ -304,7 +333,16 @@ function toggleField(name: string) {
                             :height="220"
                           />
                           <p class="small muted">
-                            纵轴为样本占比。数值字段以基准分位数分箱，两端包含超出基准范围的样本。
+                            <template v-if="field.type === 'numeric'">
+                              纵轴为样本占比。数值字段以基准分位数分箱，两端包含超出基准范围的样本。
+                            </template>
+                            <template v-else-if="field.distribution.categoryCount != null">
+                              全部 {{ field.distribution.categoryCount }} 类参与 PSI 计算。
+                              新增 {{ field.distribution.newCategories }} 类，占本批 {{ percent(field.distribution.newCategoryShare, 2) }}，
+                              消失 {{ field.distribution.lostCategories }} 类。
+                              <template v-if="field.distribution.categoryCount > 12">图中仅列前 12 类，其余合并。稀有类别可能放大 PSI，请核对是否为标识列。</template>
+                            </template>
+                            <template v-else>历史结果按前 12 类与剩余类别合并计算 PSI。</template>
                           </p>
                         </div>
                         <dl class="drift-facts">
@@ -364,7 +402,7 @@ function toggleField(name: string) {
               </td>
             </tr>
           </template>
-          <tr v-if="!fields.length"><td colspan="5" class="muted">当前分类没有字段。</td></tr>
+          <tr v-if="!fields.length"><td colspan="5" class="muted">没有符合筛选条件的字段。</td></tr>
         </tbody>
       </table>
     </div>
@@ -372,6 +410,9 @@ function toggleField(name: string) {
 </template>
 
 <style scoped>
+.tag.statistical { color: var(--blue); background: var(--blue-soft) }
+.table-bar.statistical { --risk-color: var(--blue) }
+.field-reason { display: block; color: var(--muted); margin-top: 3px; white-space: normal; font-size: 11px }
 .drift-overview {
   display: grid;
   grid-template-columns: minmax(160px, 0.7fr) minmax(0, 1fr);

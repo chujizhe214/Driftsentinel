@@ -91,12 +91,46 @@ def test_csv_upload_profile_and_data_only(client):
     assert response.status_code==200,response.text
     data=response.json()
     assert data['profile']['rows']==60
+    assert data['label'] is None
+    assert set(data['profile']['labelCandidates']) == {'group', 'label'}
     result=run(client,request(dataset_id=data['id'],model_id=None,label='label',samples=60,sweep=False,
                               scenarios=[{'id':'shift','type':'mean_shift','field':'value','strength':20}]))
     assert result['status']=='completed',result
     assert result['result']['baseline'] is None
     assert client.delete('/api/datasets/'+data['id']).status_code==200
     assert client.get('/api/experiments/'+result['id']).json()['status']=='completed'
+
+
+def test_field_settings_preflight_and_trends(client):
+    def csv_id(name, data):
+        return client.post('/api/datasets', files={'file':(name, data, 'text/csv')}).json()['id']
+    ref = csv_id('ref.csv', 'id,tier,value\n'+''.join(f'{i},{i%3},{i}\n' for i in range(60)))
+    obs = csv_id('obs.csv', 'tier,value,extra\n'+''.join(f'2,{i},A\n' for i in range(60)))
+    settings = {'tier':'categorical', 'id':'id'}
+    url = '/api/datasets/'+ref
+    assert client.patch(url, json={'field_settings':{'absent':'exclude'}}).status_code == 422
+    updated = client.patch(url, json={'field_settings':settings}).json()
+    assert updated['profile']['fields'][1]['type']=='categorical'
+    base = request(dataset_id=ref, label=None, model_id=None, field_settings=settings, samples=60)
+    sim = run(client, dict(base, sweep=False, scenarios=[dict(id='cat',field='tier',type='categorical',strength=60,category='2')]))
+    assert sim['result']['fields']==2
+    actual = dict(base, mode='compare', current_dataset_id=obs)
+    assert client.post('/api/comparison-check',json=actual).json()=={'matched':2,'extras':['extra'],'excluded':['id']}
+    bad = csv_id('bad.csv','tier,value\n'+'2,abc\n'*60)
+    assert client.post('/api/comparison-check',json=dict(actual,current_dataset_id=bad)).status_code==422
+    item = run(client, actual)
+    assert item['result']['fields']==2
+    rows = client.get('/api/batch-trends').json()
+    assert [row['id'] for row in rows]==[item['id']]
+    assert rows[0]['categoricalPsi'] == 'all'
+    assert rows[0]['predictionDelta'] is rows[0]['actualDelta'] is rows[0]['probabilityDistance'] is None
+    assert 'adjustedPvalue' in rows[0]['fields'][0]
+    report = client.get(f"/api/experiments/{item['id']}/export?format=report").text
+    assert 'BH 校正后 p 值' in report and '触发原因' in report
+    assert 'F1 下降（百分点）' in report and '类别 PSI：全部类别' in report
+    assert {f['name'] for f in rows[0]['fields']}=={'value','tier'}
+    assert next(f for f in item['result']['scenarios'][0]['fields'] if f['name']=='tier')['method']=='chi_square'
+    assert client.post('/api/experiments',json=dict(base,field_settings={})).status_code==409
 
 
 def test_validation_errors_do_not_crash_service(client):
@@ -236,6 +270,7 @@ def test_downloaded_adapter_runs_with_matching_model(client,tmp_path,probability
 
     frame=pd.DataFrame({'value':range(60),'other':[i%3 for i in range(60)],'label':[int(i>=30) for i in range(60)]})
     dataset_id=upload(client,'template-validation.csv',frame)
+    assert client.patch(f'/api/datasets/{dataset_id}', json={'label':'label'}).status_code == 200
     estimator=LogisticRegression() if probability else LinearSVC()
     model=make_pipeline(StandardScaler(),estimator).fit(frame[['value','other']],frame['label'])
     assert hasattr(model,'predict_proba') is probability
@@ -381,7 +416,7 @@ def test_real_batch_calibration_retests_and_saves_scoped_missing_rule(client, tm
     ids = []
     for i in range(8):
         frame = reference.copy()
-        affected = i >= 4
+        affected = i % 2 == 1
         indices = frame.index[frame.label == int(affected)]
         frame.loc[indices[:(25 + i if affected else i)], 'signal'] = float('nan')
         current_id = upload(client, f'batch-{i}.csv', frame)
@@ -391,14 +426,23 @@ def test_real_batch_calibration_retests_and_saves_scoped_missing_rule(client, tm
         ids.append(item['id'])
 
     path = f'/api/experiments/{ids[0]}/calibration-batches'
-    assert {item['id'] for item in client.get(path).json()} == set(ids)
-    insufficient = client.post(path, json={'experiment_ids': ids[:4]}).json()
+    batches = client.get(path).json()
+    assert [item['id'] for item in batches] == ids
+    assert batches[1]['predictionDelta'] == pytest.approx(-26 / 80)
+    assert batches[1]['actualDelta'] == 0
+    assert batches[1]['probabilityDistance'] is None
+    insufficient = client.post(path, json={'experiment_ids': ids[::2]}).json()
     assert insufficient['screening']['affectedBatches'] == 0
     assert insufficient['missingFields']['signal']['best'] is None
     assert client.post(path, json={'experiment_ids': [ids[0], ids[0]]}).status_code == 422
     calibrated = client.post(path, json={'experiment_ids': ids}).json()
     assert client.post(path, json={'experiment_ids': ids[::-1]}).json() == calibrated
     assert calibrated['screening']['tuningSamples'] == calibrated['screening']['validationSamples'] == 4
+    assert calibrated['screening']['splitMethod'] == 'chronological'
+    assert calibrated['screening']['tuningAffected'] == calibrated['screening']['validationAffected'] == 2
+    assert calibrated['predictionReplay']['tp'] == calibrated['predictionReplay']['tn'] == 4
+    assert calibrated['families']['prediction_change']['best']['threshold'] == .3
+    assert client.get('/api/rules').json()['prediction_change'] == rules['prediction_change']
     report = calibrated['missingFields']['signal']
     assert report['best']['threshold'] == report['validation']['threshold'] == .3
     assert (report['best']['tp'], report['validation']['tp']) == (2, 2)
@@ -410,7 +454,10 @@ def test_real_batch_calibration_retests_and_saves_scoped_missing_rule(client, tm
     updated = {**rules, 'field_missing': [rule], 'psi_performance': [performance]}
     assert client.put('/api/rules', json=updated).json() == updated
     assert client.put('/api/rules', json={**rules, 'field_missing': [rule, rule]}).status_code == 422
-    export = client.get(f'/api/experiments/{ids[0]}/export?format=json').json()
+    url = f'/api/experiments/{ids[0]}/export?format=json'
+    assert 'psi_performance_warning' not in client.get(url).json()
+    assert client.get(url + '&source=unknown').status_code == 422
+    export = client.get(url + '&source=workspace').json()
     assert export['features']['signal']['missing_rate_alert'] == .3
     assert 'missing_rate_alert' not in export['features']['auxiliary']
     assert export['global_rules']['missing_rate_alert'] == .1
@@ -422,6 +469,18 @@ def test_real_batch_calibration_retests_and_saves_scoped_missing_rule(client, tm
     assert item['result']['scenarios'][0]['psiPerformance'] == {
         'field': 'signal', 'threshold': 2.0, 'psi': fields['signal']['psi'], 'triggered': True,
     }
+    pair = {**performance, 'second_field': 'auxiliary'}
+    paired_rules = {**updated, 'psi_performance': [pair]}
+    assert client.put('/api/rules', json=paired_rules).json() == paired_rules
+    invalid = {**updated, 'psi_performance': [{**pair, 'second_field': 'signal'}]}
+    assert client.put('/api/rules', json=invalid).status_code == 422
+    exported = client.get(url + '&source=workspace').json()['psi_performance_warning']
+    assert exported == {'fields': ['signal', 'auxiliary'], 'aggregation': 'max', 'threshold': 2.0, 'operator': '>='}
+    paired = run(client, {**payload, 'rules': paired_rules, 'current_dataset_id': current_id})
+    actual = paired['result']['scenarios'][0]['psiPerformance']
+    assert actual['fields'] == ['signal', 'auxiliary']
+    assert actual['psi'] == max(fields[k]['psi'] for k in actual['fields'])
+    assert actual['triggered']
     no_model = run(client, {**payload, 'model_id': None, 'rules': updated, 'current_dataset_id': current_id})
     assert all(field['missingThreshold'] == .1 for field in no_model['result']['scenarios'][0]['fields'])
     assert no_model['result']['scenarios'][0]['psiPerformance'] is None

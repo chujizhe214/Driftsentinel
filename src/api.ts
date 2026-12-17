@@ -44,6 +44,11 @@ export function number(value: number | null | undefined, digits = 3) {
 export function percent(value: number | null | undefined, digits = 1) {
   return value == null ? '—' : `${(value * 100).toFixed(digits)}%`
 }
+export function signedPoints(change: number | null | undefined, digits = 1) {
+  if (change == null) return '—'
+  const points = Number((change * 100).toFixed(digits))
+  return `${points > 0 ? '+' : ''}${points.toFixed(digits)}pp`
+}
 export function date(value: string) {
   return new Date(value).toLocaleString('zh-CN', { hour12: false })
 }

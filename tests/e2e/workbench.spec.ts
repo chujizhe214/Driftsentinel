@@ -60,6 +60,9 @@ test('在工作台接入 ONNX 并使用两批预测 CSV 得到指标', async ({ 
   await page.getByRole('button', { name: '配置基准数据', exact: true }).click()
   await page.getByLabel('导入基准 CSV', { exact: true }).setInputFiles(csv('browser-prediction-reference.csv', data))
   await expect(page.locator('#dataset-select option:checked')).toHaveText('browser-prediction-reference')
+  await expect(page.locator('#label-select')).toHaveValue('')
+  await page.locator('#label-select').selectOption('truth')
+  await expect(page.locator('#label-select')).toBeEnabled()
   await finish.click()
   await page.getByRole('button', { name: '配置待检测数据', exact: true }).click()
   await page.getByLabel('导入待检测 CSV', { exact: true }).setInputFiles(csv('browser-prediction-current.csv', data))
@@ -102,8 +105,20 @@ test('在工作台接入 ONNX 并使用两批预测 CSV 得到指标', async ({ 
   await page.getByRole('button', { name: '运行实际检测', exact: true }).click()
   const experiment = await (await started).json()
   await page.getByRole('button', { name: '查看已保存结果', exact: true }).click()
+  await page.getByRole('button',{name:'模型性能',exact:true}).click()
   await expect(page.getByRole('heading', { name: '导入预测指标对照' })).toBeVisible()
+  await page.getByRole('button',{name:'数据漂移',exact:true}).click()
   await expect(page.getByRole('region', { name: '字段漂移报告' }).getByRole('button', { name: 'key', exact: true })).toHaveCount(0)
+  await page.getByRole('button',{name:'检测下一批数据'}).click()
+  await expect(page.locator('#current-dataset-select')).toHaveValue('')
+  await page.locator('#current-dataset-select').selectOption(experiment.request.current_dataset_id)
+  await page.getByRole('button',{name:'确认沿用上批标签 truth'}).click()
+  await finish.click()
+  await expect(page.getByRole('button',{name:'运行实际检测'})).toBeDisabled()
+  await modelConfig.click()
+  await page.getByRole('button',{name:'导入预测 CSV',exact:true}).click()
+  await expect(form.getByLabel('待检测预测文件')).toHaveValue('')
+  await expect(form.getByLabel('基准预测文件')).toHaveValue(experiment.request.predictions.reference.table_id)
   expect((await page.request.delete(`/api/experiments/${experiment.id}`)).ok()).toBe(true)
 })
 
@@ -113,8 +128,8 @@ test('完整实验：配置、计算、分布、校准、报告、历史与复�
   await page.goto('/')
   await expect(page.getByRole('heading', { name: '漂移压力测试', exact: true })).toBeVisible()
   await page.getByRole('button', { name: '加载示例' }).click()
-  await expect(page.locator('.summary-bar')).toContainText('16 个')
-  await expect(page.locator('.summary-bar')).toContainText('· 二分类')
+  await expect(page.locator('.workflow-inputs')).toContainText('16 个')
+  await expect(page.locator('.workflow-inputs')).toContainText('· 二分类')
   await page.getByRole('button', { name: '配置漂移场景', exact: true }).click()
   await expect(page.getByRole('switch')).toHaveCount(5)
   const meanShift = page.locator('.scenario-row').filter({
@@ -190,9 +205,16 @@ test('完整实验：配置、计算、分布、校准、报告、历史与复�
   await expect(psiHeader).toHaveAttribute('aria-sort', 'ascending')
   expect((await psiValues.allTextContents()).map(Number)).toEqual([...highPsiFirst].reverse())
   await expect(overview.locator('.selected-row button')).toHaveText(selectedScene)
+  await page.getByRole('button',{name:'字段敏感性'}).click()
+  await expect(page.getByRole('heading',{name:'单字段扰动影响'})).toBeVisible()
+  await page.getByRole('button',{name:'模型性能',exact:true}).click()
   await expect(page.getByRole('heading', { name: '分层结论' })).toBeVisible()
   await expect(page.getByRole('heading', { name: '混淆矩阵', exact: true })).toBeVisible()
+  await page.getByRole('button',{name:'数据漂移',exact:true}).click()
   const driftReport = page.getByRole('region', { name: '字段漂移报告' })
+  await driftReport.getByLabel('搜索字段').fill('durat')
+  await expect(driftReport.locator('tbody tr')).toHaveCount(1)
+  await driftReport.getByLabel('搜索字段').clear()
   const duration = driftReport.getByRole('button', { name: 'duration', exact: true })
   await duration.click()
   await expect(duration).toHaveAttribute('aria-expanded', 'true')
@@ -213,7 +235,9 @@ test('完整实验：配置、计算、分布、校准、报告、历史与复�
   await expect(duration).toHaveAttribute('aria-expanded', 'false')
   await page.getByRole('button', { name: '下一步：校准告警阈值 →' }).click()
   await expect(page.getByRole('heading', { name: '各阈值的模拟检测结果' })).toBeVisible()
-  await expect(page.getByText(/数据监控起点/)).toBeVisible()
+  await expect(page.locator('.calibration-guide-row')).toContainText(
+    `实验运行时规则 · PSI 预警 ≥ ${(await submitted).postDataJSON().rules.warning}`,
+  )
   await expect(page.getByText(/样本互不重叠/)).toBeHidden()
   const calibrationGuide = page.getByRole('button', { name: '校准说明' })
   await calibrationGuide.click()
@@ -231,6 +255,12 @@ test('完整实验：配置、计算、分布、校准、报告、历史与复�
   await expect(page).toHaveURL(/tab=report/)
   const exportPanel = page.locator('section.panel').filter({ has: page.getByRole('heading', { name: '监控配置导出' }) })
   await expect(exportPanel.locator('.kv > span')).toHaveText(['监控字段', '监控窗口'])
+  const source = page.getByLabel('配置规则来源')
+  await expect(source).toHaveValue('experiment')
+  const workspacePreview = page.waitForResponse(r => r.url().includes('export?source=workspace&format=yaml'))
+  await source.selectOption('workspace')
+  expect((await workspacePreview).ok()).toBeTruthy()
+  await source.selectOption('experiment')
   const code = page.locator('.code-block')
   const expandPreview = page.getByRole('button', { name: /展开全部（\d+ 行）/ })
   await expect(code).toContainText('model_name:')
@@ -498,7 +528,10 @@ test('展示校准缺口并从真实批次采用字段缺失率规则', async ({
     datasetName: null,
     createdAt: new Date(Date.UTC(2025, 0, i + 1)).toISOString(),
     rows: 300,
-    f1Drop: i < 4 ? 0 : 0.08,
+    f1Drop: i % 2 ? 0.08 : 0,
+    predictionDelta: i % 2 ? -0.31 : 0,
+    actualDelta: 0.02,
+    probabilityDistance: 0.07,
   }))
   const candidate = {
     threshold: 0.3,
@@ -522,11 +555,18 @@ test('展示校准缺口并从真实批次采用字段缺失率规则', async ({
   }
   const calibration: CalibrationResult = {
     available: true,
-    families: { missing: report },
+    families: {
+      missing: report,
+      prediction_change: { ...report, previousValidation: { ...candidate, threshold: 0.15 } },
+    },
+    predictionReplay: { ...candidate, threshold: 0.15, tp: 4, tn: 4, skipped: 0 },
     missingFields: { duration: report },
     psiPerformance: { ...report, field: 'age' },
     screening: {
       source: 'batches',
+      splitMethod: 'chronological',
+      tuningAffected: 2,
+      validationAffected: 2,
       tuningSamples: 4,
       validationSamples: 4,
       affectedBatches: 4,
@@ -543,14 +583,31 @@ test('展示校准缺口并从真实批次采用字段缺失率规则', async ({
   })
   try {
     await page.goto('/#/?tab=calibration')
-    await expect(page.getByText(/数据监控起点/)).toBeVisible()
+    const experiment = await (await request.get(path)).json()
+    await expect(page.locator('.calibration-guide-row')).toContainText(
+      `实验运行时规则 · PSI 预警 ≥ ${experiment.request.rules.warning}`,
+    )
     await page.getByRole('button', { name: '缺失率', exact: true }).click()
     await expect(page.getByText(/选阈组达标场景 \d+\/2、未达标 \d+\/2/)).toBeVisible()
     await page.getByRole('button', { name: '真实批次校准', exact: true }).click()
+    await page.getByRole('button', { name: '全选批次' }).click()
+    await expect(page.locator('.batch-table tbody tr').first()).toContainText('选阈组')
+    await expect(page.locator('.batch-table tbody tr').last()).toContainText('复测组')
+    await expect(page.locator('.batch-table tbody tr').last()).toContainText('-31.00pp')
+    await page.getByRole('button', { name: '清空选择' }).click()
+    await expect(page.getByRole('button', { name: '评估已选批次' })).toBeDisabled()
     for (const { name } of batches)
       await page.getByRole('checkbox', { name: `选择 ${name}` }).check()
     await expect(page.getByText(/已选 4 个 F1 下降达标、4 个未达标批次/)).toBeVisible()
     await page.getByRole('button', { name: '评估已选批次' }).click()
+    await expect(page.getByText('检出 4/4', { exact: true })).toBeVisible()
+    await page.getByRole('button', { name: '预测正类比例变化', exact: true }).click()
+    await expect(page.getByText(/其他模型也会使用此阈值/)).toBeVisible()
+    await expect(page.getByLabel('同组复测对比')).toContainText('实验原阈值 · 15.0pp')
+    await expect(page.getByLabel('同组复测对比')).toContainText('候选阈值 · 30.0pp')
+    await page.getByRole('button', { name: '采用候选阈值' }).click()
+    await expect.poll(async () => (await (await request.get('/api/rules')).json()).prediction_change).toBe(0.3)
+    await page.getByRole('button', { name: '缺失率', exact: true }).click()
     await page.getByLabel('缺失率校准范围').selectOption('duration')
     await expect(page.getByText('已通过留出复测', { exact: true })).toBeVisible()
     await expect(page.getByText(/保存到 .* 的 duration 字段规则/)).toBeVisible()
@@ -641,6 +698,7 @@ test('ROC 悬停识别两条曲线，重合时隐藏读数', async ({ page, requ
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto('/#/?tab=results')
 
+  await page.getByRole('button',{name:'模型性能',exact:true}).click()
   const plot = page.getByRole('img', { name: '基准与场景 ROC 曲线' })
   await plot.scrollIntoViewIfNeeded()
   const probe = await plot.evaluate((element, color) => {
@@ -803,7 +861,9 @@ test('CSV 导入、字段画像、仅数据实验和无标签边界', async ({ p
   await page.getByRole('button', { name: '运行压力测试', exact: true }).click()
   await expect(page.getByText('实验已完成，结果已保存到本机')).toBeVisible({ timeout: 45000 })
   await page.getByRole('button', { name: '结果分析' }).click()
-  await expect(page.getByText('03 · 性能变化 无法确认')).toBeVisible()
+  await expect(page.locator('.result-conclusion')).toContainText('有效真实标签')
+  await expect(page.getByRole('heading', {name:'混淆矩阵'})).toHaveCount(0)
+  await expect(page.getByRole('button',{name:/下一步：校准/})).toHaveCount(0)
   await page.getByRole('button', { name: '阈值校准', exact: false }).first().click()
   await expect(page.getByRole('heading', { name: '当前实验无法校准阈值' })).toBeVisible()
 })
@@ -817,7 +877,7 @@ test('错误 CSV 有清晰提示，规则会校验并持久化', async ({ page }
   await expect(page.getByRole('alert')).toContainText('列名不能为空或重复')
   await page.getByRole('button', { name: '关闭', exact: true }).click()
   await page.getByRole('link', { name: '监控规则', exact: true }).click()
-  await expect(page.getByText('保存后的规则用于新实验及配置导出', { exact: true })).toBeVisible()
+  await expect(page.getByText('新实验默认使用已保存规则。导出时可选择实验原始规则或工作区规则。', { exact: true })).toBeVisible()
   await expect(page.getByRole('heading', { name: /当前生效规则|数据监控默认值|为你的模型校准阈值/ })).toHaveCount(0)
   await page.locator('#rule-warning').fill('0.19')
   await page.getByRole('button', { name: '保存规则', exact: true }).click()
@@ -1135,9 +1195,11 @@ test('固定基准对比每日实际 CSV，无模型无标签、字段校验、�
   await finish.click()
   await savedResult.click()
   await expect(experimentSummary).toContainText('observed-today')
-  // Invalid current columns never change the fixed reference or enable a run.
-  await config.click()
-  await configureObserved.click()
+  // A new batch keeps the reference but requires new observations.
+  await page.getByRole('button',{name:'检测下一批数据'}).click()
+  await expect(page.locator('#current-dataset-select')).toHaveValue('')
+  await expect(page.locator('.workflow-inputs')).toContainText('daily-reference')
+  await expect(run).toBeDisabled()
   const invalid = reference.replace('value,group', 'wrong,group')
   await page.getByLabel('导入待检测 CSV', { exact: true }).setInputFiles({
     name: 'missing-field.csv',

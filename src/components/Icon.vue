@@ -5,6 +5,7 @@ import {
   FlaskConical,
   History,
   Layers,
+  LayoutTemplate,
   Database,
   Bell,
   Settings,
@@ -53,6 +54,7 @@ import {
   RefreshCw,
   ArrowLeft,
   LogIn,
+  LogOut,
 } from 'lucide-vue-next'
 const props = defineProps<{ name: string; size?: number }>()
 const icons: Record<string, unknown> = {
@@ -60,6 +62,7 @@ const icons: Record<string, unknown> = {
   flask: FlaskConical,
   history: History,
   layers: Layers,
+  template: LayoutTemplate,
   database: Database,
   bell: Bell,
   settings: Settings,
@@ -108,6 +111,7 @@ const icons: Record<string, unknown> = {
   refresh: RefreshCw,
   back: ArrowLeft,
   login: LogIn,
+  logout: LogOut,
 }
 const icon = computed(() => icons[props.name] || Info)
 </script>

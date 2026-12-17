@@ -30,6 +30,9 @@ export const store = reactive({
   models: [] as Model[],
   experiments: [] as Experiment[],
   rules: { ...defaultRules },
+  batchMapping: (previous.batchMapping ?? null) as ImportedPredictions | null,
+  batchLabel: (previous.batchLabel ?? null) as string | null,
+  draftRules: (previous.draftRules ?? null) as Rules | null,
   activeDatasetId: previous.activeDatasetId ?? 'bank-reference',
   mode: (previous.mode === 'compare' ? 'compare' : 'stress') as 'stress' | 'compare',
   currentDatasetId: (previous.currentDatasetId || '') as string,
@@ -223,8 +226,13 @@ export const scenarioMeta = {
     max: 30,
   },
 }
+export const detectionFields = computed(() => {
+  const d = dataset.value
+  return d?.profile.fields.filter(f => f.name !== d.label &&
+    !['exclude','id','time'].includes(d.field_settings?.[f.name] ?? '')) ?? []
+})
 export function resetScenarios() {
-  const fields = dataset.value?.profile.fields.filter((f) => f.name !== dataset.value?.label) || []
+  const fields = detectionFields.value
   const numeric = fields.filter((f) => f.type === 'numeric')
   const categorical = fields.filter(
     (f) => f.type === 'categorical' && f.unique > 1 && f.unique <= 50,
@@ -260,7 +268,7 @@ export function resetScenarios() {
     {
       id: 'missing',
       type: 'missing',
-      field: choose('duration'),
+      field: choose('duration') || fields[0]?.name || '',
       strength: 25,
       category: null,
       enabled: numeric.length > 0,
@@ -276,7 +284,12 @@ export function resetScenarios() {
   ]
 }
 export function selectDataset(id: string) {
-  if (store.activeDatasetId !== id) store.importedPredictions = null
+  if (store.activeDatasetId !== id) {
+    store.importedPredictions = null
+    store.draftRules = null
+    store.batchMapping = null
+    store.batchLabel = null
+  }
   store.activeDatasetId = id
   if (id && id === store.currentDatasetId) selectCurrentDataset('')
   store.samples = dataset.value?.profile.rows || 1000
@@ -300,11 +313,11 @@ export async function loadDemo() {
     notify('示例数据尚未加载，请稍后重试', true)
     return
   }
-  if (demo.label !== 'y') {
+  if (demo.label !== 'y' || Object.keys(demo.field_settings ?? {}).length) {
     try {
       const updated = await api<Dataset>(`/datasets/${demo.id}`, {
         method: 'PATCH',
-        body: JSON.stringify({ label: 'y' }),
+        body: JSON.stringify({ label: 'y', field_settings: {} }),
       })
       store.datasets = store.datasets.map((d) => (d.id === updated.id ? updated : d))
     } catch (e) {
@@ -312,6 +325,9 @@ export async function loadDemo() {
       return
     }
   }
+  store.draftRules = null
+  store.batchMapping = null
+  store.batchLabel = null
   store.mode = 'stress'
   store.importedPredictions = null
   store.activeDatasetId = 'bank-reference'
@@ -333,6 +349,9 @@ export async function initialize() {
     store.session = await api<Session>('/auth/session')
     if (firstLoad && online.value) {
       Object.assign(store, {
+        draftRules: null,
+        batchMapping: null,
+        batchLabel: null,
         activeDatasetId: 'bank-reference',
         activeModelId: 'bank-logistic-v1',
         mode: 'stress',
@@ -401,6 +420,7 @@ export async function refreshExperiments() {
   store.experiments = await api<Experiment[]>('/experiments')
 }
 export async function openExperiment(id: string) {
+  if (store.running && id !== store.currentId) throw new Error('请等待当前实验完成后再切换实验')
   const version = tracking
   const item = await api<Experiment>(`/experiments/${id}`)
   if (version !== tracking) return
@@ -481,9 +501,40 @@ export async function run(overrides?: Partial<RunRequest>) {
     notify('请先选择数据集', true)
     return
   }
-  const payload: RunRequest = {
+  const payload = draftRequest(datasetId)
+  if (overrides?.dataset_id) Object.assign(payload, overrides)
+  const configured = payload.scenarios
+  if (payload.mode !== 'compare') payload.scenarios = deduplicateScenarios(configured)
+  const duplicates = configured.length - payload.scenarios.length
+  const normalized = payload.scenarios
+  // A dataset may have no fields of a disabled scenario's type.
+  payload.scenarios = normalized.filter(s => s.enabled || (s.field && Number.isFinite(s.strength)))
+  const version = resetExperimentTracking()
+  const previous = store.current
+  store.current = null
+  store.progress = 0
+  store.running = true
+  try {
+    const item = await post<Experiment>('/experiments', payload)
+    if (version !== tracking) return
+    if (duplicates) {
+      if (configured === store.scenarios) store.scenarios = normalized
+      notify(`已合并 ${duplicates} 条重复场景，相同配置只运行一次`)
+    }
+    store.experiments.unshift(item)
+    await trackExperiment(item, version)
+  } catch (e) {
+    if (version !== tracking) return
+    store.current ??= previous
+    store.running = false
+    notify(e instanceof Error ? e.message : String(e), true)
+  }
+}
+export function draftRequest(datasetId: string): RunRequest {
+  return {
     name: store.experimentName.trim() || defaultExperimentName(datasetId),
     dataset_id: datasetId,
+    field_settings: dataset.value?.field_settings ?? {},
     mode: store.mode,
     current_dataset_id: store.mode === 'compare' ? store.currentDatasetId || null : null,
     current_label: store.mode === 'compare' ? store.currentLabel : null,
@@ -495,32 +546,43 @@ export async function run(overrides?: Partial<RunRequest>) {
     scenarios: store.mode === 'compare' ? [] : store.scenarios,
     sweep: store.mode === 'stress' && store.sweep,
     combine: store.mode === 'stress' && store.combine,
-    rules: store.rules,
+    rules: store.draftRules ?? store.rules,
   }
-  if (overrides?.dataset_id) Object.assign(payload, overrides)
-  const configured = payload.scenarios
-  if (payload.mode !== 'compare') payload.scenarios = deduplicateScenarios(configured)
-  const duplicates = configured.length - payload.scenarios.length
-  const version = resetExperimentTracking()
-  const previous = store.current
-  store.current = null
-  store.progress = 0
-  store.running = true
-  try {
-    const item = await post<Experiment>('/experiments', payload)
-    if (version !== tracking) return
-    if (duplicates) {
-      if (configured === store.scenarios) store.scenarios = payload.scenarios
-      notify(`已合并 ${duplicates} 条重复场景，相同配置只运行一次`)
-    }
-    store.experiments.unshift(item)
-    await trackExperiment(item, version)
-  } catch (e) {
-    if (version !== tracking) return
-    store.current ??= previous
-    store.running = false
-    notify(e instanceof Error ? e.message : String(e), true)
+}
+
+export function restoreDraft(request: RunRequest, nextBatch = false) {
+  if (store.running) return false
+  const p: RunRequest = JSON.parse(JSON.stringify(request))
+  const reference = referenceDatasets.value.find(d => d.id === p.dataset_id)
+  if (!reference || (p.model_id && !store.models.some(m => m.id === p.model_id)) ||
+      (!nextBatch && p.current_dataset_id && !actualDatasets.value.some(d => d.id === p.current_dataset_id))) {
+    notify('关联的数据集或模型已不可用，请重新配置', true)
+    return false
   }
+  if (JSON.stringify(reference.field_settings ?? {}) !== JSON.stringify(p.field_settings ?? {})) {
+    notify('基准字段设置已更改，请在数据集页面核对后再加载', true)
+    return false
+  }
+  if (reference.label !== p.label) {
+    notify('基准标签已变更，请在数据集页面确认原标签（' + (p.label || '无') + '）后再加载', true)
+    return false
+  }
+  selectDataset(p.dataset_id)
+  store.mode = p.mode ?? 'stress'
+  selectCurrentDataset(nextBatch ? '' : p.current_dataset_id || '')
+  store.currentLabel = nextBatch ? null : p.current_label ?? null
+  store.batchMapping = nextBatch ? p.predictions ?? null : null
+  store.batchLabel = nextBatch ? p.current_label ?? null : null
+  store.importedPredictions = nextBatch ? null : p.predictions ?? null
+  store.activeModelId = p.model_id
+  if (p.mode !== 'compare') store.scenarios = p.scenarios
+  store.seed = p.seed
+  store.samples = p.samples ?? reference.profile.rows
+  store.sweep = p.sweep
+  store.combine = !!p.combine
+  store.experimentName = ''
+  store.draftRules = p.rules
+  return true
 }
 export async function cancel() {
   if (store.current?.status === 'queued' || store.current?.status === 'running') {
@@ -547,6 +609,9 @@ watch(
     store.combine,
     store.experimentName,
     store.currentId,
+    store.draftRules,
+    store.batchMapping,
+    store.batchLabel,
   ],
   () => {
     if (store.session?.mode !== 'local') return
@@ -567,6 +632,9 @@ watch(
         experimentName: store.experimentName,
         autoNameByTime: true,
         currentId: store.currentId,
+        draftRules: store.draftRules,
+        batchMapping: store.batchMapping,
+        batchLabel: store.batchLabel,
       }),
     )
   },

@@ -1,0 +1,57 @@
+{
+  "inputs": {
+    "PM25": [
+      "PM25"
+    ],
+    "PM10": [
+      "PM10"
+    ],
+    "SO2": [
+      "SO2"
+    ],
+    "NO2": [
+      "NO2"
+    ],
+    "CO": [
+      "CO"
+    ],
+    "O3": [
+      "O3"
+    ],
+    "TEMP": [
+      "TEMP"
+    ],
+    "PRES": [
+      "PRES"
+    ],
+    "DEWP": [
+      "DEWP"
+    ],
+    "RAIN": [
+      "RAIN"
+    ],
+    "WSPM": [
+      "WSPM"
+    ],
+    "hour": [
+      "hour"
+    ],
+    "wd": [
+      "wd"
+    ],
+    "station": [
+      "station"
+    ],
+    "weekday": [
+      "weekday"
+    ]
+  },
+  "class_output": "output_label",
+  "probability_output": "output_probability",
+  "probability_column": null,
+  "fill": {
+    "wd": "unknown",
+    "station": "unknown",
+    "weekday": "unknown"
+  }
+}

@@ -119,7 +119,8 @@ def stage_record(table, item, archive, staging, owner, version, dataset_path, pr
             raise ValueError('备份中的标签列不存在。')
         frame.to_pickle(staged)
         record = {'id': key, 'name': metadata.name or key, 'source': str(item.get('source', '备份恢复')),
-                  'role': metadata.role, 'label': metadata.label, 'profile': profile(frame),
+                  'role': metadata.role, 'label': metadata.label, 'field_settings': metadata.field_settings,
+                  'profile': profile(frame, metadata.field_settings),
                   'createdAt': str(item.get('createdAt', db.now()))}
         return record, staged, dataset_path(key, owner)
     if table == 'predictions':

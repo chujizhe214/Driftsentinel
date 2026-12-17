@@ -21,8 +21,10 @@ const account = computed(() => store.session?.account)
 const nav = [
   { path: '/', icon: 'flask', label: '实验工作台' },
   { path: '/history', icon: 'history', label: '实验历史' },
-  { path: '/models', icon: 'layers', label: '模型' },
+  { path: '/compare', icon: 'chart', label: '实验对比' },
+  { path: '/models', icon: 'layers', label: '模型', groupStart: true },
   { path: '/datasets', icon: 'database', label: '数据集' },
+  { path: '/trends', icon: 'trending-up', label: '漂移趋势', groupStart: true },
   { path: '/rules', icon: 'bell', label: '监控规则' },
 ]
 const activeNavIndex = computed(() =>
@@ -31,6 +33,14 @@ const activeNavIndex = computed(() =>
     0,
   ),
 )
+const activeGroupIndex = computed(() =>
+  nav.slice(0, activeNavIndex.value + 1).filter((item) => item.groupStart).length,
+)
+const collapsed = ref(localStorage.getItem('ds-sidebar') === 'compact')
+function toggleSidebar(){
+  collapsed.value = !collapsed.value
+  localStorage.setItem('ds-sidebar', collapsed.value ? 'compact' : 'full')
+}
 function syncSession(event: StorageEvent) {
   if (online.value && event.key === sessionChangeKey) window.location.reload()
 }
@@ -54,7 +64,7 @@ async function signOut() {
 </script>
 <template>
   <RouterView v-if="route.path === '/login' && store.session" />
-  <div v-else class="app-layout">
+  <div v-else class="app-layout" :class="{'compact-nav':collapsed}">
     <aside class="sidebar" :class="{ open: mobile }">
       <RouterLink to="/" class="brand">
         <span class="brand-icon"><Icon name="radar" :size="24" /></span>
@@ -79,7 +89,7 @@ async function signOut() {
       <nav
         class="sidebar-nav"
         aria-label="主导航"
-        :style="{ '--nav-active-index': activeNavIndex }"
+        :style="{ '--nav-active-index': activeNavIndex, '--nav-group-index': activeGroupIndex }"
       >
         <span v-if="route.path !== '/settings'" class="nav-glider-track" aria-hidden="true">
           <span class="nav-glider"></span>
@@ -87,9 +97,11 @@ async function signOut() {
         <RouterLink
           v-for="item in nav"
           :key="item.path"
+          :title="item.label"
+          :aria-label="item.label"
           :to="item.path"
           class="nav-link"
-          :class="{ active: route.path === item.path }"
+          :class="{ active: route.path === item.path, 'group-start': item.groupStart }"
           @click="mobile = false"
         >
           <Icon :name="item.icon" />
@@ -101,13 +113,13 @@ async function signOut() {
       </nav>
       <div class="sidebar-spacer"></div>
       <RouterLink
-        to="/settings"
+        to="/settings" aria-label="设置" title="设置"
         class="nav-link settings-link"
         :class="{ active: route.path === '/settings' }"
         @click="mobile = false"
       >
         <Icon name="settings" />
-        设置
+        <span>设置</span>
       </RouterLink>
       <div v-if="!online" class="local-footer">
         <div>
@@ -125,6 +137,7 @@ async function signOut() {
           <button class="icon-btn mobile-menu" aria-label="展开菜单" @click="mobile = !mobile">
             <Icon name="menu" />
           </button>
+          <button class="icon-btn desktop-toggle" :aria-label="collapsed?'展开侧栏':'收起侧栏'" :title="collapsed?'展开侧栏':'收起侧栏'" @click="toggleSidebar"><Icon name="menu"/></button>
           <span>工作空间</span>
           <Icon name="right" :size="12" />
           <strong>{{ route.meta.title }}</strong>
@@ -137,24 +150,24 @@ async function signOut() {
           <RouterLink
             v-if="guest"
             :to="{ path: '/login', query: { next: route.fullPath } }"
-            class="btn primary sm account-action"
+            class="header-tool account-action"
           >
-            登录
+            <Icon name="login" />登录
           </RouterLink>
           <button
             v-else-if="account"
-            class="btn sm account-action"
+            class="header-tool account-action"
             :disabled="signingOut"
             @click="signOut"
           >
-            退出登录
+            <Icon name="logout" />退出登录
           </button>
           <RouterLink
             v-else-if="store.session?.mode === 'local'"
             to="/login"
-            class="btn sm account-action"
+            class="header-tool account-action"
           >
-            在线登录
+            <Icon name="login" />在线登录
           </RouterLink>
           <template v-else>
             <span class="topbar-divider"></span>
@@ -192,10 +205,10 @@ async function signOut() {
           </div>
           <RouterLink
             :to="{ path: '/login', query: { next: route.fullPath } }"
-            class="btn primary guest-notice-action"
+            class="header-primary guest-notice-action"
           >
             登录工作台
-            <Icon name="arrow" :size="15" />
+            <Icon name="arrow" class="action-arrow" />
           </RouterLink>
         </section>
         <RouterView />
@@ -204,7 +217,8 @@ async function signOut() {
             <Icon name="shield" :size="12" />
             {{ guest ? '公开示例数据' : online ? '个人工作区' : '数据仅在本地处理' }}
           </span>
-          <span>{{ dataset?.source || 'Local workspace' }} · 表格二分类 · V1.0</span>
+          <span v-if="route.path === '/' && !route.query.tab && dataset">{{ dataset.source }} · V1.0</span>
+          <span v-else>DriftSentinel · V1.0</span>
         </footer>
       </div>
     </main>
@@ -238,7 +252,8 @@ async function signOut() {
   flex-shrink: 0;
 }
 .account-action {
-  white-space: nowrap;
+  min-height: 34px;
+  gap: 6px;
 }
 .guest-notice {
   display: grid;
@@ -269,17 +284,13 @@ async function signOut() {
   margin-top: 2px;
   color: #d1c1e6;
 }
-.btn.guest-notice-action {
-  min-height: 38px;
-  padding-inline: 14px;
-  border-color: #ddc5f6;
-  background: #ddc5f6;
+.guest-notice-action {
+  background-color: #ddc5f6;
   color: #20112d;
-  font-weight: 650;
 }
-.btn.guest-notice-action:hover {
-  border-color: #eedbff;
-  background: #eedbff;
+.guest-notice-action:hover:not(:disabled) {
+  background-color: #eedbff;
+  box-shadow: inset 0 1px 0 #ffffff60, 0 3px 18px #ddc5f624;
 }
 @media (max-width: 600px) {
   .online-badge {

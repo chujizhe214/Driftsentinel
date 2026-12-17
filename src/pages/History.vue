@@ -2,7 +2,7 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import type { ChartConfiguration } from 'chart.js'
-import { guest, online, store, openExperiment, refreshExperiments, notify, run } from '../store'
+import { guest, online, store, openExperiment, refreshExperiments, notify, run, restoreDraft } from '../store'
 import { api, date, download } from '../api'
 import { chartPalette } from '../chartPalette'
 import type { Experiment } from '../types'
@@ -156,26 +156,7 @@ async function rerun(e: Experiment) {
     return
   }
   const p = e.request
-  if (
-    !store.datasets.some((d) => d.id === p.dataset_id) ||
-    (p.mode === 'compare' && !store.datasets.some((d) => d.id === p.current_dataset_id)) ||
-    (p.model_id && !store.models.some((m) => m.id === p.model_id))
-  ) {
-    notify('此实验的数据集或模型已删除，无法复现', true)
-    return
-  }
-  store.activeDatasetId = p.dataset_id
-  store.mode = p.mode || 'stress'
-  store.currentDatasetId = p.current_dataset_id || ''
-  store.currentLabel = p.current_label || null
-  store.importedPredictions = p.predictions || null
-  store.activeModelId = p.model_id
-  store.scenarios = JSON.parse(JSON.stringify(p.scenarios))
-  store.seed = p.seed
-  store.samples = p.samples || 1000
-  store.sweep = p.sweep
-  store.combine = p.combine ?? false
-  store.experimentName = ''
+  if (!restoreDraft(p)) return
   await router.push('/')
   await run({ ...p, name: `${e.name.slice(0, 95)} · 复现` })
 }
@@ -211,8 +192,8 @@ async function remove() {
       <h1>实验历史</h1>
       <p>保存模拟实验与实际检测的配置和结果，明确记录每次对比的基准与待检测数据。</p>
     </div>
-    <RouterLink to="/" class="btn primary">
-      <Icon name="plus" :size="14" />
+    <RouterLink to="/" class="header-primary">
+      <Icon name="plus" />
       新建实验
     </RouterLink>
   </div>
@@ -260,8 +241,8 @@ async function remove() {
           <option v-for="(label, key) in labels" :key="key" :value="key">{{ label }}</option>
         </select>
       </div>
-      <button class="btn" :disabled="refreshing" @click="refresh">
-        <Icon name="refresh" :size="13" :class="{ spin: refreshing }" />
+      <button class="header-tool" :disabled="refreshing" @click="refresh">
+        <Icon name="refresh" :class="{ spin: refreshing }" />
         刷新
       </button>
     </div>
@@ -295,11 +276,12 @@ async function remove() {
         </div>
         <button
           type="button"
-          class="btn sm"
+          class="header-tool"
           :aria-expanded="trendExpanded"
           @click="trendExpanded = !trendExpanded"
         >
           {{ trendExpanded ? '收起' : '展开趋势' }}
+          <Icon name="chevron" :size="14" />
         </button>
       </div>
     </header>
@@ -320,8 +302,8 @@ async function remove() {
               </option>
             </select>
           </div>
-          <button type="button" class="btn" :disabled="!!opening" @click="openSelectedReport">
-            <Icon name="file" :size="14" />
+          <button type="button" class="header-tool" :disabled="!!opening" @click="openSelectedReport">
+            <Icon name="file" />
             查看报告
           </button>
         </div>
@@ -382,6 +364,7 @@ async function remove() {
             <td class="small">{{ date(e.createdAt) }}</td>
             <td>
               <div class="flex">
+                <RouterLink v-if="e.status === 'completed'" :to="{path:'/compare',query:{a:e.id}}" class="icon-btn" title="对比实验" aria-label="对比实验"><Icon name="chart" :size="14" /></RouterLink>
                 <button class="icon-btn" title="查看实验" aria-label="查看实验" @click="open(e)">
                   <Icon name="eye" :size="14" />
                 </button>

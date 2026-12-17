@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import type { Dataset, DatasetRole } from '../types'
+import type { Dataset, DatasetRole, FieldSetting } from '../types'
 import { api, number, percent, date, download } from '../api'
 import {
   store,
@@ -32,6 +32,13 @@ const detailId = ref(''),
   editLabel = ref(''),
   editRole = ref<DatasetRole | ''>(''),
   saving = ref(false)
+const settings = ref<Record<string, FieldSetting>>({})
+function updateField(name:string, event:Event) {
+  const setting = (event.target as HTMLSelectElement).value as FieldSetting
+  if (!setting) delete settings.value[name]
+  else settings.value = {...settings.value, [name]:setting}
+}
+watch(editLabel, label => { if (label) delete settings.value[label] })
 const roleSelect = ref<HTMLSelectElement>()
 const deleteId = ref('')
 const importRole = ref<DatasetRole>('reference')
@@ -95,6 +102,7 @@ async function useDataset(item: Dataset) {
 }
 watch(detailId, () => {
   const item = detail.value
+  settings.value = { ...item?.field_settings }
   editName.value = item?.name || ''
   editLabel.value = item?.label || ''
   editRole.value = item ? (datasetRole(item) ?? '') : ''
@@ -147,7 +155,7 @@ async function save() {
   try {
     const item = await api<Dataset>(`/datasets/${original.id}`, {
       method: 'PATCH',
-      body: JSON.stringify({ name: editName.value, label: editLabel.value || null, role }),
+      body: JSON.stringify({ name: editName.value, label: editLabel.value || null, role, field_settings: settings.value }),
     })
     store.datasets = store.datasets.map((d) => (d.id === item.id ? item : d))
     if (roleChanged && role === 'reference' && store.currentDatasetId === item.id) {
@@ -155,7 +163,11 @@ async function save() {
     }
     if (dataset.value?.id === item.id) {
       if (roleChanged && role === 'current') selectDataset('')
-      else if (original.label !== item.label) selectDataset(item.id)
+      else if (original.label !== item.label || JSON.stringify(original.field_settings ?? {}) !== JSON.stringify(item.field_settings ?? {})) {
+        selectDataset(item.id)
+        store.importedPredictions = null
+        store.draftRules = null
+      }
     }
     if (roleChanged && filter.value !== 'all') filter.value = role
     notify(roleChanged ? '数据集用途已修改' : '数据集设置已保存')
@@ -191,8 +203,8 @@ async function remove() {
       <h1>数据集</h1>
       <p>管理固定基准与实际采集数据，查看字段质量，并为每次检测选择数据。</p>
     </div>
-    <button class="btn primary" @click="openImport">
-      <Icon name="upload" :size="14" />
+    <button class="header-primary" @click="openImport">
+      <Icon name="upload" />
       {{ guest ? '登录后导入 CSV' : '导入 CSV' }}
     </button>
   </div>
@@ -456,11 +468,13 @@ async function remove() {
       </div>
     </div>
     <h3 class="mb-16">字段统计</h3>
+    <p v-if="editable" class="small muted mb-16">统计显示上次保存的类型。检测以基准设置为准，业务 ID、时间和排除列不计入漂移。模型仍接收原有输入。更改当前基准字段会重置扰动场景。</p>
     <div class="table-scroll">
       <table>
         <thead>
           <tr>
             <th>字段</th>
+            <th v-if="editable && editRole !== 'current'">检测用途与类型</th>
             <th>类型</th>
             <th class="num">唯一值</th>
             <th class="num">缺失率</th>
@@ -476,6 +490,20 @@ async function remove() {
               <span v-if="f.name === editLabel" class="tag blue" style="margin-left: 7px">
                 标签
               </span>
+            </td>
+            <td v-if="editable && editRole !== 'current'">
+              <div class="form-field" style="min-width:125px">
+                <select :aria-label="f.name + ' 检测设置'" :disabled="f.name === editLabel"
+                  :value="f.name === editLabel ? 'label' : (Object.hasOwn(settings,f.name) ? settings[f.name] : '')" @change="updateField(f.name,$event)">
+                  <option v-if="f.name === editLabel" value="label">真实标签</option>
+                  <option value="">自动识别</option>
+                  <option value="numeric">数值特征</option>
+                  <option value="categorical">类别特征</option>
+                  <option value="id">业务 ID</option>
+                  <option value="time">时间字段</option>
+                  <option value="exclude">排除检测</option>
+                </select>
+              </div>
             </td>
             <td>
               <span class="tag" :class="f.type === 'numeric' ? 'blue' : 'gray'">

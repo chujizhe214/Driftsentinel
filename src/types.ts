@@ -14,7 +14,9 @@ export interface Feature {
   categories?: { name: string; count: number; share: number }[]
 }
 export type DatasetRole = 'reference' | 'current'
+export type FieldSetting = 'numeric' | 'categorical' | 'exclude' | 'time' | 'id'
 export interface Dataset {
+  field_settings?: Record<string, FieldSetting>
   id: string
   name: string
   source: string
@@ -86,7 +88,7 @@ export interface Rules {
   pvalue: number
   missing: number
   field_missing?: ScopedFieldThreshold[]
-  psi_performance?: ScopedFieldThreshold[]
+  psi_performance?: (ScopedFieldThreshold & { second_field?: string })[]
   prediction_change: number
   impact: number
   window: '15m' | '1h' | '6h' | '24h'
@@ -108,6 +110,7 @@ export interface Scenario {
   enabled: boolean
 }
 export interface RunRequest {
+  field_settings?: Record<string, FieldSetting> | null
   name: string
   dataset_id: string
   mode?: 'stress' | 'compare'
@@ -151,9 +154,19 @@ export interface Detection {
   missingThreshold?: number
   referenceMissing: number
   risk: 'critical' | 'warning' | 'stable'
-  distribution: { labels: string[]; reference?: number[]; current: number[]; psi: number }
+  distribution: {
+    labels: string[]
+    reference?: number[]
+    current: number[]
+    psi: number
+    categoryCount?: number
+    newCategories?: number
+    lostCategories?: number
+    newCategoryShare?: number
+  }
 }
 export interface ScenarioResult {
+  category?: string | null
   id: string
   type: ScenarioType | 'control' | 'combined' | 'observed'
   name: string
@@ -167,7 +180,7 @@ export interface ScenarioResult {
   maxMissing: number
   f1Drop: number | null
   impacted: boolean | null
-  psiPerformance?: { field: string; threshold: number; psi: number; triggered: boolean } | null
+  psiPerformance?: { field: string; fields?: string[]; threshold: number; psi: number; triggered: boolean } | null
 }
 export interface CalibrationRow {
   threshold: number
@@ -186,10 +199,12 @@ export interface Family {
   best: CalibrationRow | null
   candidate?: CalibrationRow | null
   validation?: CalibrationRow | null
+  previousValidation?: CalibrationRow
   count: number
   reason: string | null
 }
 export interface Result {
+  categoricalPsi?: 'all'
   mode?: 'stress' | 'compare'
   baseline: Evaluation | null
   pvalueCorrection?: 'benjamini-hochberg'
@@ -208,8 +223,15 @@ export interface CalibrationResult {
   available: boolean
   reason?: string
   families: Record<string, Family>
+  predictionReplay?: CalibrationRow & { skipped: number }
   missingFields?: Record<string, Family>
-  psiPerformance?: (Family & { field: string }) | null
+  psiPerformance?: (Family & {
+    field: string
+    secondField?: string
+    uniqueHits?: number[]
+    validationUniqueHits?: number[]
+    noiseCheck?: { hits: number; repeats: number; sampleSize: number }
+  }) | null
   screening?: {
     minScenariosPerClass: number
     minRecall: number
@@ -217,11 +239,19 @@ export interface CalibrationResult {
     tuningSamples: number | null
     validationSamples: number | null
     source?: 'batches'
+    splitMethod?: 'chronological'
+    tuningAffected?: number
+    validationAffected?: number
     affectedBatches?: number
     otherBatches?: number
   }
 }
-export interface CalibrationBatch {
+export interface BatchSignals {
+  predictionDelta?: number | null
+  actualDelta?: number | null
+  probabilityDistance?: number | null
+}
+export interface CalibrationBatch extends BatchSignals {
   id: string
   name: string
   datasetName: string | null

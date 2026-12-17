@@ -59,7 +59,7 @@ const fields = [
     desc: 'F1 升降达到此值都提示。下降达到此值才触发告警，并作为阈值校准的依据。',
     min: 0.001,
     max: 1,
-    step: 0.01,
+    step: 0.001,
   },
 ]
 async function save() {
@@ -81,28 +81,28 @@ async function save() {
     <div>
       <p class="eyebrow">MONITORING CONFIGURATION</p>
       <h1>监控规则</h1>
-      <p>保存后的规则用于新实验及配置导出</p>
+      <p>新实验默认使用已保存规则。导出时可选择实验原始规则或工作区规则。</p>
     </div>
-    <div class="header-actions">
+    <div class="header-actions" role="group" aria-label="规则操作">
       <button
-        class="btn"
+        class="header-tool"
         :disabled="!store.current?.result"
         @click="
-          store.current && download(`/api/experiments/${store.current.id}/export?format=yaml`)
+          store.current && download(`/api/experiments/${store.current.id}/export?source=workspace&format=yaml`)
         "
       >
-        <Icon name="download" :size="14" />
-        导出 YAML
+          <Icon name="download" />
+        导出已保存规则 YAML
       </button>
       <RouterLink
         v-if="guest"
         :to="{ path: '/login', query: { next: '/rules' } }"
-        class="btn primary"
+          class="header-primary"
       >
-        登录后保存规则
+          <Icon name="login" />登录后保存规则
       </RouterLink>
-      <button v-else class="btn primary" :disabled="busy || !dirty" @click="save">
-        <Icon :name="busy ? 'loader' : 'check'" :class="{ spin: busy }" :size="14" />
+        <button v-else class="header-primary" :disabled="busy || !dirty" form="rules-form" type="submit">
+          <Icon :name="busy ? 'loader' : 'check'" :class="{ spin: busy }" />
         保存规则
       </button>
     </div>
@@ -116,7 +116,7 @@ async function save() {
           {{ dirty ? '有未保存修改' : '已保存' }}
         </span>
       </header>
-      <form class="panel-body" @submit.prevent="save">
+      <form id="rules-form" class="panel-body" @submit.prevent="save">
         <div class="grid two">
           <div v-for="f in fields" :key="f.key" class="form-field">
             <label :for="'rule-' + f.key">{{ f.label }}</label>
@@ -154,14 +154,6 @@ async function save() {
             />
           </div>
         </div>
-        <button
-          v-if="!guest"
-          class="btn primary full mt-20"
-          type="submit"
-          :disabled="busy || !dirty"
-        >
-          保存监控规则
-        </button>
       </form>
     </section>
     <div v-if="draft.field_missing?.length || draft.psi_performance?.length" class="stack">
@@ -194,11 +186,11 @@ async function save() {
         </div>
       </section>
       <section v-if="draft.psi_performance?.length" class="panel">
-        <header class="panel-head"><h2>单字段 PSI 性能预警规则</h2></header>
+        <header class="panel-head"><h2>{{ draft.psi_performance.some(rule => rule.second_field) ? '字段' : '单字段' }} PSI 性能预警规则</h2></header>
         <div class="panel-body">
           <div v-for="(entry, i) in draft.psi_performance" :key="i" class="kv">
             <span>
-              <strong>{{ entry.field }}</strong>
+              <strong>{{ entry.field }}<template v-if="entry.second_field"> 或 {{ entry.second_field }}</template></strong>
               <br />
               {{
                 store.datasets.find((dataset) => dataset.id === entry.dataset_id)?.name ||

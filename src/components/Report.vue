@@ -15,7 +15,9 @@ const exportFormats = [
 ] as const
 const exportOpen = ref(false)
 const exportButton = ref<HTMLButtonElement>()
-const exportUrl = computed(() => `/api/experiments/${props.experiment.id}/export?format=`)
+const source = ref('experiment')
+const exportRules = computed(() => source.value === 'experiment' ? props.experiment.request.rules : store.rules)
+const exportUrl = computed(() => `/api/experiments/${props.experiment.id}/export?source=${source.value}&format=`)
 const format = ref('yaml')
 const code = ref('')
 const error = ref('')
@@ -96,12 +98,13 @@ async function copy() {
         <div>
           <h2>实验报告</h2>
           <p>{{ experiment.name }} · {{ date(experiment.createdAt) }}</p>
+          <p>配置来源 · {{ source === 'experiment' ? '实验运行时的规则' : '工作区当前规则' }}</p>
         </div>
         <div class="report-export" @focusout="closeExportOnBlur" @keydown.esc="closeExport">
           <button
             ref="exportButton"
             type="button"
-            class="btn primary"
+            class="header-tool"
             :aria-expanded="exportOpen"
             :aria-controls="reportId + '-exports'"
             @click="exportOpen = !exportOpen"
@@ -163,7 +166,7 @@ async function copy() {
             <small>实验计算耗时</small>
           </div>
         </div>
-        <div v-if="comparing" class="verdict" :class="changed ? 'red' : 'green'">
+        <div v-if="comparing && observed.f1Drop != null" class="verdict" :class="changed ? 'red' : 'green'">
           <h4>{{ changed ? '实际数据存在需要关注的分布变化' : '实际数据未超过当前漂移规则' }}</h4>
           <p>
             基准 {{ experiment.datasetName }} → 待检测 {{ experiment.currentDatasetName }}，{{
@@ -171,7 +174,7 @@ async function copy() {
             }}
             个字段触发规则，最大 PSI
             <span :style="{ color: chartPalette.psi }">{{ number(observed.maxPsi) }}</span>
-            。该结果不单独证明模型性能下降。
+            。
           </p>
         </div>
         <div class="verdict" :class="conclusion.impacted ? 'red' : 'blue'">
@@ -195,18 +198,25 @@ async function copy() {
           <span class="tag green">本地生成</span>
         </header>
         <div class="panel-body">
+          <label class="form-field">配置规则来源
+            <select v-model="source">
+              <option value="experiment">实验运行时的规则</option>
+              <option value="workspace">工作区当前规则</option>
+            </select>
+          </label>
+          <p class="small muted">PSI 预警 {{ exportRules.warning }} · 严重 {{ exportRules.critical }} · F1 下降 {{ (exportRules.impact * 100).toFixed(2) }} 个百分点</p>
           <div class="kv">
             <span>监控字段</span>
             <strong>{{ experiment.result!.fields }} 个</strong>
           </div>
           <div class="kv">
             <span>监控窗口</span>
-            <strong>{{ store.rules.window }}</strong>
+            <strong>{{ exportRules.window }}</strong>
           </div>
           <div class="info-strip mt-16">
             <Icon name="shield" />
             <span>
-              配置仅包含模型标识、字段检测方法与规则，不包含原始样本或模型权重。导出采用“监控规则”中当前保存的阈值。
+              配置仅包含模型标识、字段检测方法与规则，不包含原始样本或模型权重。预览与配置下载使用所选规则，实验报告始终保留原始结果。
             </span>
           </div>
           <div class="flex mt-16">
@@ -280,9 +290,6 @@ async function copy() {
 .report-export {
   position: relative;
   flex-shrink: 0;
-}
-.report-export > button[aria-expanded='true'] svg {
-  transform: rotate(180deg);
 }
 .report-export-options {
   position: absolute;

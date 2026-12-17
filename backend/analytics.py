@@ -1,5 +1,6 @@
 """Reproducible tabular stress tests, statistical tests and model evaluation."""
 import json
+from itertools import combinations
 import time
 from pathlib import Path
 import numpy as np
@@ -72,6 +73,14 @@ def field_type(series):
     return 'numeric' if pd.api.types.is_numeric_dtype(series) and series.notna().any() else 'categorical'
 
 
+def category_values(series):
+    # Missing entries can make pandas read integer category codes as floats.
+    values = series.astype('string')
+    if pd.api.types.is_float_dtype(series):
+        values = values.str.replace(r'\.0$', '', regex=True)
+    return values
+
+
 def reference_field(series, typ):
     non_missing = series.dropna()
     item = {'type': typ, 'missingCount': len(series) - len(non_missing), 'count': len(series)}
@@ -84,36 +93,48 @@ def reference_field(series, typ):
             bin_edges[0], bin_edges[-1] = -np.inf, np.inf
             item['distributionCounts'] = np.histogram(values, bin_edges)[0]
     else:
-        values = non_missing.astype(str)
+        values = category_values(non_missing).astype(str)
         counts = values.value_counts(sort=False).astype(int)
         item.update(distributionCounts=counts, unique=len(counts))
     return item
 
 
-def prepare_reference(reference, label=None, *, on_field=None):
+def omitted(settings):
+    return {name for name, role in (settings or {}).items() if role in ('exclude', 'id', 'time')}
+
+
+def prepare_reference(reference, label=None, *, on_field=None, settings=None):
     prepared = {}
+    excluded = omitted(settings)
     for name in reference:
-        if name == label:
+        if name == label or name in excluded:
             continue
         series = reference[name]
-        prepared[name] = reference_field(series, field_type(series))
+        prepared[name] = reference_field(series, (settings or {}).get(name) or field_type(series))
         if on_field:
             on_field(len(prepared))
     return prepared
 
 
-def profile(frame: pd.DataFrame):
+def profile(frame: pd.DataFrame, settings=None):
+    settings = settings or {}
+    if set(settings) - set(frame.columns):
+        raise ValueError('字段配置包含不存在的列')
     fields = []
     for name in frame:
         s = frame[name]
         typ = field_type(s)
+        if settings.get(name) == 'numeric' and typ != 'numeric':
+            raise ValueError(f'{name} 含非数值内容或全部为空，无法设为数值字段')
+        if settings.get(name) == 'categorical':
+            typ = 'categorical'
         item = {'name': name, 'type': typ, 'unique': int(s.nunique()), 'missing': float(s.isna().mean()), 'count': int(s.notna().sum())}
         if typ == 'numeric':
             x = s.dropna().astype(float)
             item.update(mean=float(x.mean()), std=float(x.std(ddof=0)), min=float(x.min()), max=float(x.max()),
                         median=float(x.median()), q25=float(x.quantile(.25)), q75=float(x.quantile(.75)))
         else:
-            counts = s.fillna('∅ 缺失').astype(str).value_counts().head(12)
+            counts = category_values(s).fillna('∅ 缺失').value_counts().head(12)
             item['categories'] = [{'name': str(k), 'count': int(v), 'share': float(v/len(s))} for k, v in counts.items()]
         fields.append(item)
     labels = [str(c) for c in frame.columns if frame[c].nunique() == 2 and frame[c].notna().all()]
@@ -149,13 +170,14 @@ def generate(frame, config, seed):
         center, spread = float(s.mean()), float(s.std(ddof=0)) or 1.
         out.loc[ids, field] = center + rng.choice([-1, 1], len(ids))*spread*rng.uniform(5, 10, len(ids))
     elif typ == 'categorical':
-        if field_type(s) != 'categorical':
+        if field_type(s) != 'categorical' and not config.get('categorical_override'):
             raise ValueError(f'{field} 不是类别字段')
         if s.nunique() > HIGH_CARDINALITY_THRESHOLD:
             raise ValueError(f'{field} 有超过 {HIGH_CARDINALITY_THRESHOLD} 个类别，仅提供 PSI，不能用于类别比例场景。')
         category = str(config.get('category', ''))
-        yes = np.flatnonzero(s.fillna('∅ 缺失').astype(str).to_numpy() == category)
-        no = np.flatnonzero(s.fillna('∅ 缺失').astype(str).to_numpy() != category)
+        matches = category_values(s).fillna('∅ 缺失').to_numpy() == category
+        yes = np.flatnonzero(matches)
+        no = np.flatnonzero(~matches)
         if not len(yes) or not len(no):
             raise ValueError('类别比例场景需要选择一个有样本且不是唯一值的类别。')
         n = round(len(out)*strength/100)
@@ -167,11 +189,12 @@ def generate(frame, config, seed):
 
 
 def distribution(reference, current, typ):
-    present = current.dropna().astype(float if typ == 'numeric' else str)
+    present = current.dropna().astype(float) if typ == 'numeric' else category_values(current.dropna()).astype(str)
     return field_distribution(reference_field(reference, typ), present, len(current))
 
 
 def field_distribution(reference, present, current_count, current_counts=None):
+    category_stats = {}
     typ = reference['type']
     reference_count = reference['count']
     reference_missing = reference['missingCount']
@@ -184,7 +207,11 @@ def field_distribution(reference, present, current_count, current_counts=None):
             ca = [0, reference_count - reference_missing, 0]
             cb = [int((present < value).sum()), int((present == value).sum()), int((present > value).sum())]
         elif len(edges) > 1:
-            labels = [f'{edges[i]:.3g}–{edges[i+1]:.3g}' for i in range(len(edges)-1)]
+            labels = [f'[{lo:.6g}, {hi:.6g})' for lo, hi in zip(edges, edges[1:])]
+            if len(labels) == 1:
+                labels = ['全部非缺失值']
+            else:
+                labels[0], labels[-1] = f'< {edges[1]:.6g}', f'≥ {edges[-2]:.6g}'
             bin_edges = edges.copy()
             bin_edges[0], bin_edges[-1] = -np.inf, np.inf
             ca = reference['distributionCounts'].tolist()
@@ -197,25 +224,37 @@ def field_distribution(reference, present, current_count, current_counts=None):
         category_index = reference_counts.index.append(
             current_counts.index.difference(reference_counts.index, sort=False)
         )
-        combined_counts = (reference_counts.reindex(category_index, fill_value=0)
-                           + current_counts.reindex(category_index, fill_value=0))
-        # Match the tie ordering of Series.value_counts used by the original PSI calculation.
-        categories = combined_counts.sort_values(ascending=False).head(12).index.tolist()
-        labels = categories + (['其他'] if reference['unique'] + len(current_counts) > len(categories) else [])
-        ca = reference_counts.reindex(categories, fill_value=0).tolist()
-        cb = current_counts.reindex(categories, fill_value=0).tolist()
-        if len(labels) > len(categories):
+        # PSI uses every category. Only the chart combines the long tail.
+        full_a = reference_counts.reindex(category_index, fill_value=0)
+        full_b = current_counts.reindex(category_index, fill_value=0)
+        new = full_a == 0
+        category_stats = {
+            'categoryCount': len(category_index),
+            'newCategories': int(new.sum()),
+            'lostCategories': int((full_b == 0).sum()),
+            'newCategoryShare': float(full_b[new].sum()) / current_count,
+        }
+        categories = (full_a + full_b).sort_values(ascending=False).head(12).index
+        labels = categories.tolist()
+        ca, cb = full_a.loc[categories].tolist(), full_b.loc[categories].tolist()
+        if len(category_index) > len(categories):
+            labels.append('其他')
             ca.append(reference_count - reference_missing - sum(ca))
-            cb.append(len(present) - sum(cb))
+            cb.append(current_count - current_missing - sum(cb))
     labels.append('缺失')
     ca.append(reference_missing)
     cb.append(current_missing)
     pa, pb = np.array(ca, dtype=float)/reference_count, np.array(cb, dtype=float)/current_count
     # Add epsilon then renormalize: finite PSI even for previously unseen values.
-    ea, eb = np.clip(pa, 1e-6, None), np.clip(pb, 1e-6, None)
+    if typ == 'categorical' and len(category_index) > 12:
+        psi_a = np.append(full_a.to_numpy(), reference_missing) / reference_count
+        psi_b = np.append(full_b.to_numpy(), current_missing) / current_count
+    else:
+        psi_a, psi_b = pa, pb
+    ea, eb = np.clip(psi_a, 1e-6, None), np.clip(psi_b, 1e-6, None)
     ea /= ea.sum(); eb /= eb.sum()
     psi = float(np.sum((eb-ea)*np.log(eb/ea)))
-    return {'labels': labels, 'reference': pa.tolist(), 'current': pb.tolist(), 'psi': psi}
+    return {'labels': labels, 'reference': pa.tolist(), 'current': pb.tolist(), 'psi': psi, **category_stats}
 
 
 def benjamini_hochberg(pvalues):
@@ -252,8 +291,15 @@ def psi_performance_rule(rules, request):
 def psi_performance_result(rule, values):
     if rule is None or rule['field'] not in values:
         return None
-    value = values[rule['field']]
-    return {'field': rule['field'], 'threshold': rule['threshold'], 'psi': value,
+    fields = [rule['field']]
+    if rule.get('second_field'):
+        if rule['second_field'] not in values:
+            return None
+        fields.append(rule['second_field'])
+    field = max(fields, key=values.get)
+    value = values[field]
+    return {'field': field, 'threshold': rule['threshold'], 'psi': value,
+            **({'fields': fields} if len(fields) > 1 else {}),
             'triggered': threshold_hit('psi', value, rule['threshold'])}
 
 
@@ -262,12 +308,12 @@ def detect(reference, current, label, rules, *, on_field=None, missing_threshold
     missing_thresholds = missing_thresholds or {}
     fields = []
     for name in reference:
-        if name == label:
+        if name == label or (prepared_reference is not None and name not in prepared_reference):
             continue
         a, b = reference[name], current[name]
         prepared = prepared_reference[name] if prepared_reference is not None else reference_field(a, field_type(a))
         typ = prepared['type']
-        present = b.dropna().astype(float if typ == 'numeric' else str)
+        present = b.dropna().astype(float) if typ == 'numeric' else category_values(b.dropna()).astype(str)
         missing_count = len(b) - len(present)
         current_counts = present.value_counts(sort=False).astype(int) if typ == 'categorical' else None
         dist = field_distribution(prepared, present, len(b), current_counts)
@@ -405,10 +451,35 @@ def evaluate_predictions(frame, label, model, classes, proba, *, f1_only=False):
     return result
 
 
+def batch_signals(result):
+    """Signed rate changes against this experiment's own reference, and binned TV."""
+    reference = result.get('baseline') or {}
+    current = result['scenarios'][0].get('evaluation') or {}
+
+    def actual_rate(evaluation):
+        matrix = (evaluation.get('metrics') or {}).get('confusion')
+        if not matrix:
+            return None
+        total = sum(map(sum, matrix))
+        return sum(matrix[1]) / total if total else None
+
+    def delta(before, after):
+        return after - before if before is not None and after is not None else None
+
+    left, right = reference.get('probability'), current.get('probability')
+    distance = None
+    if left and right and len(left) == len(right):
+        distance = sum(abs(a - b) for a, b in zip(left, right)) / 2
+    return {'predictionDelta': delta(reference.get('positiveRate'), current.get('positiveRate')),
+            'actualDelta': delta(actual_rate(reference), actual_rate(current)),
+            'probabilityDistance': distance}
+
+
 CALIBRATION_THRESHOLDS = {
     'psi': (.05, .1, .15, .2, .25, .3, .4, .5),
     'pvalue': (.001, .005, .01, .025, .05, .1),
     'missing': (.02, .05, .1, .15, .2, .3),
+    'prediction_change': (.01, .02, .05, .1, .15, .2, .25, .3, .4, .5),
 }
 CALIBRATION_CRITERIA = {'minScenariosPerClass': 2, 'minRecall': .5, 'maxFalseAlarm': .25}
 
@@ -435,6 +506,12 @@ def calibration_cases(results, baseline, rules, family, field=None):
         elif family == 'pvalue':
             # Older results may lack the adjusted field. An explicit null means no usable test.
             value = result.get('minAdjustedPvalue', result.get('minPvalue'))
+        elif family == 'prediction_change':
+            change = result.get('predictionDelta')
+            if change is None:
+                skipped += 1
+                continue
+            value = abs(change)
         elif field is None:
             value = result['maxMissing']
         else:
@@ -477,43 +554,101 @@ def calibration_issue(score, skipped, partition):
     return None
 
 
+def calibration_grid(cases, family):
+    """Add rounded decision boundaries only when the fixed grid misses a split."""
+    grid = set(CALIBRATION_THRESHOLDS[family])
+    values = sorted({value for _, value in cases if value is not None})
+    lower, upper, digits = {'psi': (.01, .5, 2), 'missing': (0, 1, 2),
+                            'pvalue': (.001, .5, 3), 'prediction_change': (.01, 1, 2)}[family]
+    for lo, hi in zip(values, values[1:]):
+        midpoint = round((lo + hi) / 2, digits)
+        if not lower <= midpoint <= upper:
+            continue
+        def separates(t):
+            return threshold_hit(family, lo, t) != threshold_hit(family, hi, t)
+        if separates(midpoint) and not any(separates(t) for t in grid):
+            grid.add(midpoint)
+    return sorted(grid)
+
+
+def pair_evidence(left, right, threshold):
+    """Require each side to catch positives that the other side misses."""
+    return [sum(affected and a >= threshold > b
+                for (affected, a), (_, b) in zip(first, second))
+            for first, second in ((left, right), (right, left))]
+
+
 def select_psi_performance(results, baseline, rules):
-    """Choose one field and cutoff using the selection partition only."""
+    """Select a single field first. Only try a pair if no single field qualifies."""
     fields = sorted({field for result in results for field in result.get('fieldPsi', {})})
     selected = None
-    for field in fields:
-        cases, skipped = calibration_cases(results, baseline, rules, 'psi', field)
+    shortlist = []
+    lookup = {}
+
+    def consider(cases, field, second=None):
+        nonlocal selected
         values = sorted({value for _, value in cases})
-        # Midpoints represent changes in the alert decision without placing the cutoff on an observation.
         thresholds = [(a + b) / 2 for a, b in zip(values, values[1:])]
+        if second is not None:
+            # The broader OR rule must not exploit near-zero numerical noise.
+            thresholds = sorted({max(CALIBRATION_THRESHOLDS['psi'][0], t) for t in thresholds})
         rows = [calibration_score(cases, 'psi', threshold) for threshold in thresholds]
         for row in rows:
-            if calibration_issue(row, skipped, '选阈组') is not None:
+            if calibration_issue(row, 0, '选阈组') is not None:
                 continue
             quality = (row['f1'], -row['falseAlarm'])
-            if selected is None or quality > selected[0]:
-                selected = (quality, {'field': field, 'rows': rows, 'count': len(cases),
-                                      'candidate': row, 'validation': None, 'best': None, 'reason': None})
+            if selected is not None and quality <= selected[0]:
+                continue
+            extra = {}
+            if second is not None:
+                support = pair_evidence(lookup[field], lookup[second], row['threshold'])
+                if min(support) < 2:
+                    continue
+                extra = {'secondField': second, 'uniqueHits': support}
+            selected = (quality, {'field': field, 'rows': rows, 'count': len(cases),
+                                  'candidate': row, 'validation': None, 'best': None,
+                                  'reason': None, **extra})
+        return rows
+
+    for field in fields:
+        cases, skipped = calibration_cases(results, baseline, rules, 'psi', field)
+        if skipped:
+            continue
+        rows = consider(cases, field)
+        if rows and min(sum(a for a, _ in cases), sum(not a for a, _ in cases)) >= 4:
+            shortlist.append((max(row['f1'] or 0 for row in rows), field, cases))
+    if selected is None:
+        # Bound the search to at most 66 pairs, ranked on the tuning set only.
+        shortlist.sort(key=lambda item: -item[0])
+        lookup.update({field: cases for _, field, cases in shortlist[:12]})
+        for first, second in combinations(lookup, 2):
+            cases = [(affected, max(a, b)) for (affected, a), (_, b)
+                     in zip(lookup[first], lookup[second])]
+            consider(cases, first, second)
     return selected[1] if selected is not None else None
 
 
-def calibration(results, baseline, rules, *, select=False, unavailable=None):
+def calibration(results, baseline, rules, *, select=False, unavailable=None, batches=False):
     if baseline is None or baseline['metrics'] is None:
         return {'available': False, 'reason': '阈值校准需要有效真实标签和可用模型，以 F1 下降为参照。', 'families': {}}
     fields = sorted({r['field'] for r in results if r['type'] == 'missing' and r.get('field')}
                     | {field for r in results if r['type'] == 'observed' for field in r.get('fieldMissing', {})})
     calibrated = {'available': True, 'families': {}, 'missingFields': {}}
-    groups = [(family, None) for family in CALIBRATION_THRESHOLDS] + [('missing', field) for field in fields]
+    groups = [(family, None) for family in CALIBRATION_THRESHOLDS if batches or family != 'prediction_change']
+    groups += [('missing', field) for field in fields]
     for family, field in groups:
         cases, skipped = calibration_cases(results, baseline, rules, family, field)
         if not cases and not skipped:
             continue
-        rows = [calibration_score(cases, family, threshold) for threshold in CALIBRATION_THRESHOLDS[family]]
+        thresholds = calibration_grid(cases, family) if select else CALIBRATION_THRESHOLDS[family]
+        rows = [calibration_score(cases, family, threshold) for threshold in thresholds]
         candidate = None
         reason = unavailable or '当前实验没有留出样本复测。'
         if select:
             valid_rows = [row for row in rows if calibration_issue(row, skipped, '选阈组') is None]
             reason = calibration_issue(rows[0], skipped, '选阈组') if not valid_rows else None
+            if family == 'prediction_change' and skipped:
+                reason = f'选阈组有 {skipped} 个批次缺少预测正类比例。'
             if valid_rows:
                 # With equal quality, prefer the stricter alert cutoff.
                 direction = -1 if family == 'pvalue' else 1
@@ -539,32 +674,83 @@ def validate_calibration(calibrated, results, baseline, rules):
         if candidate is None:
             continue
         cases, skipped = calibration_cases(results, baseline, rules, family, field)
+        second = report.get('secondField')
+        if second:
+            other, other_skipped = calibration_cases(results, baseline, rules, family, second)
+            if skipped or other_skipped:
+                report.update(validation=None, reason='复测组缺少可比较的双字段 PSI。', best=None)
+                continue
+            report['validationUniqueHits'] = pair_evidence(cases, other, candidate['threshold'])
+            cases = [(affected, max(a, b)) for (affected, a), (_, b) in zip(cases, other)]
         validation = calibration_score(cases, family, candidate['threshold'])
         reason = calibration_issue(validation, skipped, '复测组')
+        if family == 'prediction_change':
+            previous = calibration_score(cases, family, rules['prediction_change'])
+            report['previousValidation'] = previous
+            if skipped:
+                reason = f'复测组有 {skipped} 个批次缺少预测正类比例。'
+            elif not reason and previous['tp'] >= validation['tp'] and previous['fp'] <= validation['fp']:
+                if previous['tp'] > validation['tp'] or previous['fp'] < validation['fp']:
+                    reason = '同一复测组中，实验原阈值的检出和额外告警表现更好，保留原阈值。'
+        if second and not reason and (min(report['validationUniqueHits']) < 2
+                                      or validation['fp'] + validation['tn'] < 4):
+            reason = '双字段复测需要各自独立检出至少 2 个受影响样本，并覆盖至少 4 个未受影响样本。'
         report.update(validation=validation, reason=reason, best=candidate if reason is None else None)
 
 
-def comparison_frames(reference, current, label, current_label, *, id_columns=(None, None)):
+def calibrate_observed(results, rules):
+    """Keep the second half of chronologically ordered experiments out of selection."""
+    observed = []
+    for result in results:
+        scene = result['scenarios'][0]
+        observed.append({**scene, 'predictionDelta': batch_signals(result)['predictionDelta'],
+                         'fieldPsi': {f['name']: f['psi'] for f in scene['fields']},
+                         'fieldMissing': {f['name']: f['missing'] for f in scene['fields']}})
+    split = (len(observed) + 1) // 2
+    tuning, validation = observed[:split], observed[split:]
+    baseline = results[0]['baseline']
+    minimum = CALIBRATION_CRITERIA['minScenariosPerClass']
+    tuning_hits = sum(row['f1Drop'] >= rules['impact'] for row in tuning)
+    validation_hits = sum(row['f1Drop'] >= rules['impact'] for row in validation)
+    enough = min(tuning_hits, len(tuning) - tuning_hits) >= minimum
+    calibrated = calibration(tuning, baseline, rules, batches=True, select=enough,
+                             unavailable=f'选阈组中 F1 下降达标和未达标的批次各需至少 {minimum} 个。')
+    if enough and calibrated['available']:
+        validate_calibration(calibrated, validation, baseline, rules)
+    # Descriptive replay only. Never use the pooled scores to pick a cutoff.
+    cases, skipped = calibration_cases(observed, baseline, rules, 'prediction_change')
+    replay = calibration_score(cases, 'prediction_change', rules['prediction_change'])
+    return {**calibrated, 'predictionReplay': {**replay, 'skipped': skipped},
+            'screening': {**CALIBRATION_CRITERIA, 'source': 'batches', 'splitMethod': 'chronological',
+                          'tuningSamples': len(tuning), 'validationSamples': len(validation),
+                          'tuningAffected': tuning_hits, 'validationAffected': validation_hits,
+                          'affectedBatches': tuning_hits + validation_hits,
+                          'otherBatches': len(observed) - tuning_hits - validation_hits}}
+
+
+def comparison_frames(reference, current, label, current_label, *, id_columns=(None, None), settings=None, model_inputs=False):
     """Align real datasets by feature name; never fill absent fields or discard rows."""
     if label and label not in reference:
         raise ValueError('基准数据中不存在所选真实标签列')
     if current_label and current_label not in current:
         raise ValueError('待检测数据中不存在所选真实标签列')
     reference_id, current_id = id_columns
-    features = [name for name in reference if name not in (label, reference_id)]
-    if not features:
+    excluded = omitted(settings)
+    features = [name for name in reference if name not in (label, reference_id)
+                and (model_inputs or name not in excluded)]
+    if not set(features) - excluded:
         raise ValueError('基准数据至少需要一个非标签字段')
     missing = [name for name in features if name not in current or name in (current_label, current_id)]
     if missing:
         raise ValueError('待检测数据缺少基准特征字段：' + '、'.join(missing))
     aligned = current[features].copy()
     for name in features:
-        if field_type(reference[name]) == 'numeric':
+        if field_type(reference[name]) == 'numeric' and (settings or {}).get(name) != 'categorical':
             converted = pd.to_numeric(aligned[name], errors='coerce')
             if (aligned[name].notna() & converted.isna()).any():
                 raise ValueError(f'待检测字段 {name} 应为数值，包含无法转换的内容，请检查 CSV')
             aligned[name] = converted
-    ignored = [name for name in current if name not in features and name not in (current_label, label, current_id)]
+    ignored = [name for name in current if name not in features and name not in excluded and name not in (current_label, label, current_id)]
     return reference[features].copy(), aligned, ignored
 
 
@@ -574,7 +760,8 @@ def run_comparison(reference, current, model, request, progress, cancelled, *, p
     config = request.get('predictions')
     id_columns = tuple(config[side]['data_id_column'] for side in ('reference', 'current')) if config else (None, None)
     ref_features, cur_features, ignored = comparison_frames(
-        reference, current, request['label'], request['current_label'], id_columns=id_columns)
+        reference, current, request['label'], request['current_label'], id_columns=id_columns,
+        settings=request.get('field_settings'), model_inputs=bool(model))
     if cancelled():
         raise InterruptedError('检测已取消')
     ref_eval = ref_features.copy()
@@ -588,7 +775,7 @@ def run_comparison(reference, current, model, request, progress, cancelled, *, p
     baseline = imported[0] if imported else evaluate(ref_eval, request['label'], model, predictor)
     if cancelled():
         raise InterruptedError('检测已取消')
-    field_count = len(ref_features.columns)
+    field_count = len(set(ref_features.columns) - omitted(request.get('field_settings')))
     progress(30, f'正在准备基准字段统计 · 已完成 0/{field_count} 个字段')
 
     def prepare_field(done):
@@ -597,7 +784,7 @@ def run_comparison(reference, current, model, request, progress, cancelled, *, p
         progress(30 + 10 * done // field_count,
                  f'正在准备基准字段统计 · 已完成 {done}/{field_count} 个字段')
 
-    reference_stats = prepare_reference(ref_features, on_field=prepare_field)
+    reference_stats = prepare_reference(ref_features, on_field=prepare_field, settings=request.get('field_settings'))
     field_progress = 40
     progress(field_progress, f'正在检测字段漂移 · 已完成 0/{field_count} 个字段')
 
@@ -635,7 +822,7 @@ def run_comparison(reference, current, model, request, progress, cancelled, *, p
     scenario['psiPerformance'] = psi_performance_result(psi_performance_rule(request['rules'], request),
                                                         {field['name']: field['psi'] for field in fields})
     progress(95, '正在汇总实际检测结果')
-    return clean({'mode': 'compare', 'pvalueCorrection': 'benjamini-hochberg',
+    return clean({'mode': 'compare', 'categoricalPsi': 'all', 'pvalueCorrection': 'benjamini-hochberg',
                   'predictionSource': 'csv' if imported else 'model' if predictor else None,
                   'baseline': baseline, 'scenarios': [scenario],
                   'calibration': {'available': False, 'families': {}, 'reason': '单次实际数据对比不自动校准阈值。可使用已有监控规则，或在模拟压力测试中校准后应用。'},
@@ -650,7 +837,10 @@ def run_comparison(reference, current, model, request, progress, cancelled, *, p
 def scenario_configs(request):
     configs=[{'id':'control','type':'control','field':'', 'strength':0,'name':'对照组 · 无变化'}]
     names={'mean_shift':'均值偏移','variance':'方差变化','categorical':'类别比例','missing':'缺失值','outlier':'极端值'}
-    for item in request['scenarios']:
+    settings = request.get('field_settings') or {}
+    items = [dict(item, categorical_override=True) if settings.get(item['field']) == 'categorical' else item
+             for item in request['scenarios']]
+    for item in items:
         if not item['enabled']:
             continue
         for mult in ([.5,1,1.5] if request['sweep'] else [1]):
@@ -660,7 +850,7 @@ def scenario_configs(request):
             value=max(-90,value)
             configs.append({**item,'strength':value,'id':f'{item["id"]}-{mult}', 'name':f'{item["field"]} · {names[item["type"]]} {value:+g}%'})
     if request.get('combine'):
-        steps=[s for s in request['scenarios'] if s['enabled']]
+        steps=[s for s in items if s['enabled']]
         configs.append({'id':'combined','type':'combined','field':'多个字段','strength':100,
                         'name':f'组合压力 · {len(steps)} 项变换（1×）','steps':steps})
     return configs
@@ -704,6 +894,29 @@ def calibration_samples(frame, label, samples, min_samples, rng):
     return frame.iloc[tuning].reset_index(drop=True), frame.iloc[validation].reset_index(drop=True)
 
 
+def check_psi_noise(report, frame, settings, seed, cancelled, repeats=40):
+    """Veto a locked simulation rule if same-source resamples frequently trigger it."""
+    if not report or not report['best']:
+        return
+    names = [report['field']]
+    if report.get('secondField'):
+        names.append(report['secondField'])
+    types = {name: (settings or {}).get(name) or field_type(frame[name]) for name in names}
+    rng = np.random.default_rng(np.random.SeedSequence([seed, 1771]))
+    hits = 0
+    for _ in range(repeats):
+        if cancelled():
+            raise InterruptedError('实验已取消')
+        left, right = rng.integers(len(frame), size=(2, len(frame)))
+        # Preserve correlations by drawing the same row indices for both fields.
+        peak = max(distribution(frame[name].iloc[left], frame[name].iloc[right], types[name])['psi']
+                   for name in names)
+        hits += int(peak >= report['candidate']['threshold'])
+    report['noiseCheck'] = {'hits': hits, 'repeats': repeats, 'sampleSize': len(frame)}
+    if hits / repeats > CALIBRATION_CRITERIA['maxFalseAlarm']:
+        report.update(best=None, reason='未施加扰动的同源重采样告警频率过高，暂不推荐。')
+
+
 def calibrate_experiment(source, configs, results, baseline, model, request, predictor, progress, cancelled):
     rules = request['rules']
     if not baseline or baseline['metrics'] is None:
@@ -738,7 +951,7 @@ def calibrate_experiment(source, configs, results, baseline, model, request, pre
         base = evaluate(frame, label, model, predictor, f1_only=True)
         if base['metrics'] is None:
             raise ValueError(f'{name}缺少可用的基准 F1。')
-        reference_stats = prepare_reference(frame, label, on_field=check_cancelled)
+        reference_stats = prepare_reference(frame, label, on_field=check_cancelled, settings=request.get('field_settings'))
         scores = []
         total = len(pressure_configs)
         for i, config in enumerate(pressure_configs):
@@ -776,6 +989,8 @@ def calibrate_experiment(source, configs, results, baseline, model, request, pre
                 report['reason'] = '模型或数据无法在复测组上完成评估。可检查特征、标签以及模型对压力场景的支持。'
         else:
             validate_calibration(calibrated, *validation, rules)
+            check_psi_noise(calibrated.get('psiPerformance'), folds[1], request.get('field_settings'),
+                            request['seed'], cancelled)
     check_cancelled()
     return {**calibrated, 'screening': screening}
 
@@ -789,7 +1004,7 @@ def run_experiment(frame, model, request, progress, cancelled, *, predictor):
     if predictor:
         progress(15, '正在评估模型在基准数据上的表现')
     baseline=evaluate(frame,request['label'],model,predictor)
-    field_count = len(frame.columns) - (1 if request['label'] else 0)
+    field_count = len(set(frame.columns) - omitted(request.get('field_settings')) - {request['label']})
     progress(17, f'正在准备基准字段统计 · 0/{field_count} 个字段')
 
     def prepare_field(done):
@@ -799,7 +1014,7 @@ def run_experiment(frame, model, request, progress, cancelled, *, predictor):
             progress(17 + 3 * done // field_count,
                      f'正在准备基准字段统计 · {done}/{field_count} 个字段')
 
-    reference_stats = prepare_reference(frame, request['label'], on_field=prepare_field)
+    reference_stats = prepare_reference(frame, request['label'], on_field=prepare_field, settings=request.get('field_settings'))
     configs = scenario_configs(request)
     missing_thresholds = field_missing_thresholds(request['rules'], request)
     performance_rule = psi_performance_rule(request['rules'], request)
@@ -841,8 +1056,8 @@ def run_experiment(frame, model, request, progress, cancelled, *, predictor):
         raise InterruptedError('实验已取消')
     calibrated = calibrate_experiment(source, configs, results, baseline, model, request, predictor, progress, cancelled)
     progress(95, '正在汇总压力测试结果')
-    return clean({'pvalueCorrection':'benjamini-hochberg',
+    return clean({'categoricalPsi': 'all', 'pvalueCorrection':'benjamini-hochberg',
                   'baseline':baseline,'scenarios':results,'calibration':calibrated,
                   'referenceDistributions': reference_distributions,
-                  'duration':round(time.perf_counter()-started,3),'rows':len(frame),'fields':len(frame.columns)-(1 if request['label'] else 0),
+                  'duration':round(time.perf_counter()-started,3),'rows':len(frame),'fields':field_count,
                   'assumption':'数值、缺失与极端值场景保留原始标签，仅衡量受控输入扰动下的稳健性；不代表真实线上概念漂移。'})

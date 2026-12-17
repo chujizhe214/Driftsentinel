@@ -9,3 +9,22 @@ localdata/
 *.tsbuildinfo
 test-workspace/
 .pytest_cache/
+.pytest-tmp/
+driftsentinel-workspace*.zip
+
+# Local test data and model weights. Keep scripts, mappings and documentation.
+/Test-model-datas/**/*.csv
+/Test-model-datas/**/*.zip
+/Test-model-datas/**/*.tar.gz
+/Test-model-datas/**/*.joblib
+/Test-model-datas/**/*.onnx
+/Test-model-datas/**/*.pkl
+/Test-model-datas/**/*.cbm
+/Test-model-datas/**/*.ubj
+
+# Generated test reports and checksums
+/Test-model-datas/**/reports/
+/Test-model-datas/**/results.json
+/Test-model-datas/**/*-results.json
+/Test-model-datas/**/*-report.md
+/Test-model-datas/**/SHA256SUMS.txt

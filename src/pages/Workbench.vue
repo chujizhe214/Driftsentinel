@@ -2,7 +2,7 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
-  store,
+  store, detectionFields as fields, draftRequest, restoreDraft, openExperiment,
   dataset,
   datasetRole,
   referenceDatasets,
@@ -23,7 +23,7 @@ import {
   guest,
   online,
 } from '../store'
-import { api, percent } from '../api'
+import { api, date, percent } from '../api'
 import type { Dataset, ImportedPredictions, PredictionBatch, PredictionTable, Scenario } from '../types'
 import Icon from '../components/Icon.vue'
 import HelpTip from '../components/HelpTip.vue'
@@ -31,6 +31,7 @@ import Modal from '../components/Modal.vue'
 import WorkflowLinks from '../components/WorkflowLinks.vue'
 import Results from '../components/Results.vue'
 import Calibration from '../components/Calibration.vue'
+import ExperimentTemplates from '../components/ExperimentTemplates.vue'
 import Report from '../components/Report.vue'
 import { captureModalOrigin, type ModalOrigin } from '../modalOrigin'
 const route = useRoute(),
@@ -81,13 +82,18 @@ const runMessage = computed(() => store.current?.message || '正在提交实验�
 const canCancel = computed(
   () => store.current?.status === 'queued' || store.current?.status === 'running',
 )
-const fields = computed(
-  () => dataset.value?.profile.fields.filter((f) => f.name !== dataset.value?.label) || [],
-)
 const selectedCount = computed(() => store.scenarios.filter((s) => s.enabled).length)
 const canAddMissingScenario = computed(
   () => !guest.value && fields.value.length > 0 && store.scenarios.length < 20,
 )
+function addPeer(source:Scenario){
+  const other = candidates(source).find(f=>f.name!==source.field && !store.scenarios.some(s=>
+    s.enabled && s.field===f.name && s.type===source.type && s.strength===source.strength))
+  if(!other) return notify('该强度下没有更多可对比字段',true)
+  const peer={...source, id:'peer-'+crypto.randomUUID(),field:other.name}
+  changeField(peer)
+  store.scenarios.splice(store.scenarios.indexOf(source)+1,0,peer)
+}
 function addMissingScenario() {
   if (!canAddMissingScenario.value) return
   const missing = new Map<string, number[]>()
@@ -124,7 +130,7 @@ const scenarioCount = computed(() => {
 const comparing = computed(() => store.mode === 'compare')
 const imported = computed(() => comparing.value ? store.importedPredictions : null)
 const maxSamples = computed(() => (guest.value ? 3000 : 50000))
-const comparisonProblem = computed(() => {
+const alignmentError = computed(() => {
   if (!currentDataset.value) return '请选择或导入本次采集的待检测数据。'
   if (currentDataset.value.id === dataset.value?.id)
     return '待检测数据不能与基准相同，请选择另一份采集数据。'
@@ -138,6 +144,31 @@ const comparisonProblem = computed(() => {
   if (missing.length) return '待检测数据缺少基准特征字段：' + missing.map((f) => f.name).join('、')
   return ''
 })
+type FieldCheck = {matched:number; extras:string[]; excluded:string[]}
+const check = ref<FieldCheck>()
+const checkError = ref('')
+const checking = ref(false)
+const checkRequest = computed(() => comparing.value && !guest.value && dataset.value && !alignmentError.value
+  ? JSON.stringify({mode:'compare', name:'字段检查', dataset_id:dataset.value.id, label:dataset.value.label,
+      current_dataset_id:store.currentDatasetId, current_label:store.currentLabel, model_id:store.activeModelId,
+      predictions: imported.value, field_settings:dataset.value.field_settings}) : '')
+watch(checkRequest, async (body, _, cleanup) => {
+  check.value = undefined
+  checkError.value = ''
+  checking.value = !!body
+  if (!body) return
+  const controller = new AbortController()
+  cleanup(() => controller.abort())
+  try {
+    const result = await api<FieldCheck>('/comparison-check', {method:'POST',body,signal:controller.signal})
+    if (!controller.signal.aborted) check.value = result
+  } catch (e) {
+    if (!controller.signal.aborted) checkError.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    if (!controller.signal.aborted) checking.value=false
+  }
+},{immediate:true})
+const comparisonProblem = computed(() => alignmentError.value || checkError.value || (checking.value ? '正在检查字段兼容性…' : ''))
 const baselineInput = ref<HTMLInputElement>()
 const currentInput = ref<HTMLInputElement>()
 const uploading = ref(false)
@@ -180,9 +211,11 @@ const predictionReady = computed(() => {
     })
 })
 async function openPredictions(event: MouseEvent) {
-  predictionDraft.value = imported.value ? JSON.parse(JSON.stringify(imported.value)) : {
+  const prior = imported.value ?? store.batchMapping
+  predictionDraft.value = prior ? JSON.parse(JSON.stringify(prior)) : {
     reference: emptyBatch(), current: emptyBatch(), positive_class: '1', negative_class: '0',
   }
+  if (!imported.value && store.batchMapping) predictionDraft.value.current.table_id = ''
   openConfig('predictions', event)
   predictionLoading.value = true
   try {
@@ -194,10 +227,11 @@ async function openPredictions(event: MouseEvent) {
   }
 }
 function choosePredictionTable(batch: PredictionBatch, id: string) {
+  const columns = predictionTables.value.find(table => table.id === id)?.columns ?? []
   batch.table_id = id
-  batch.prediction_id_column = ''
-  batch.class_column = ''
-  batch.probability_column = null
+  if (!columns.includes(batch.prediction_id_column)) batch.prediction_id_column = ''
+  if (!columns.includes(batch.class_column)) batch.class_column = ''
+  if (!columns.includes(batch.probability_column ?? '')) batch.probability_column = null
 }
 async function importPredictionTable(event: Event, side: 'reference' | 'current') {
   const input = event.target as HTMLInputElement
@@ -220,6 +254,7 @@ async function importPredictionTable(event: Event, side: 'reference' | 'current'
 }
 function applyPredictions() {
   if (!predictionReady.value) return
+  store.batchMapping = null
   store.importedPredictions = predictionDraft.value
   store.activeModelId = null
   closeConfig()
@@ -235,13 +270,21 @@ const canUseDemoLabel = computed(
 const runProblem = computed<{ message: string; panel: ConfigPanel } | null>(() => {
   if (!dataset.value || datasetRole(dataset.value) !== 'reference')
     return { message: '请选择基准数据。', panel: 'baseline' }
+  if (!fields.value.length) return {message:'请在数据集设置中保留至少一个检测字段',panel:'baseline'}
   if (!compatible.value) return { message: modelInputProblem.value, panel: 'model' }
+  if (comparing.value && currentDataset.value && store.batchMapping && !imported.value && !model.value)
+    return { message: '请重新关联新批次预测文件，或选择仅检测数据。', panel: 'model' }
   if (imported.value && (imported.value.reference.data_id_column === dataset.value.label ||
     imported.value.current.data_id_column === store.currentLabel))
     return { message: '业务 ID 与真实标签须选择不同的列。', panel: 'model' }
   if (comparing.value && comparisonProblem.value)
     return { message: comparisonProblem.value, panel: 'observed' }
   if (!comparing.value) {
+    if(store.scenarios.some(s=>s.enabled && !candidates(s).some(f=>f.name===s.field)))
+      return {message:'场景字段与当前基准设置不匹配，请重新选择。',panel:'scenarios'}
+    const invalid = store.scenarios.find(s => s.enabled && (!Number.isFinite(s.strength) ||
+      s.strength < scenarioMeta[s.type].min || s.strength > scenarioMeta[s.type].max))
+    if (invalid) return { message: scenarioMeta[invalid.type].name + '强度超出范围', panel:'scenarios' }
     if (!selectedCount.value) return { message: '请启用至少一个漂移场景。', panel: 'scenarios' }
     if (!Number.isInteger(store.samples) || store.samples < 30 || store.samples > maxSamples.value)
       return {
@@ -275,8 +318,8 @@ const nodes = computed(() => {
     value: dataset.value?.name ?? '选择或导入 CSV',
     detail: dataset.value
       ? dataset.value.profile.rows.toLocaleString() +
-        ' 行 · ' +
-        (dataset.value.label ? '标签 ' + dataset.value.label : '无真实标签')
+        ' 行 · ' + fields.value.length + ' 个特征 · ' +
+        (dataset.value.label ? dataset.value.label + ' · 二分类' : '无真实标签')
       : '',
   }
   const observed = {
@@ -336,7 +379,11 @@ function chooseCsv(input?: HTMLInputElement) {
 async function importDataset(event: Event, role: 'reference' | 'current') {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
-  if (!file) return
+  input.value = ''
+  await uploadDataset(file, role)
+}
+async function uploadDataset(file:File|undefined, role:'reference'|'current'){
+  if (!file || uploading.value || updatingLabel.value || store.running || guest.value) return
   uploading.value = true
   importError.value = ''
   try {
@@ -353,7 +400,6 @@ async function importDataset(event: Event, role: 'reference' | 'current') {
     else notify(message, true)
   } finally {
     uploading.value = false
-    input.value = ''
   }
 }
 function candidates(s: Scenario) {
@@ -438,50 +484,80 @@ async function setLabel(label: string | null) {
     updatingLabel.value = false
   }
 }
+const templates = ref(false)
+const busy = computed(() => store.running || uploading.value || updatingLabel.value)
+const viewCompare = computed(() => tab.value === 'config' ? comparing.value : store.current?.request.mode === 'compare')
+const savedExperiments = computed(() => store.experiments.filter(e => e.status === 'completed'))
+const recent = computed(() => savedExperiments.value.slice(0, 3))
+const switching = ref(false)
+async function switchExperiment(event: Event) {
+  const select = event.target as HTMLSelectElement
+  const id = select.value
+  select.value = completed.value?.id ?? ''
+  if (!id || switching.value || id === completed.value?.id) return
+  switching.value = true
+  try {
+    await openExperiment(id)
+  } catch (error) {
+    notify(String(error), true)
+  } finally {
+    switching.value = false
+  }
+}
+
+async function inspect(id: string) {
+  try {
+    await openExperiment(id)
+    if (store.current?.id === id) activate('results')
+  } catch(e) { notify(String(e), true) }
+}
+function copyExperiment() {
+  if (completed.value && restoreDraft(completed.value.request)) activate('config')
+}
+function nextBatch(event: MouseEvent) {
+  const p = completed.value?.request
+  if (!p || !restoreDraft(p, true)) return
+  activate('config')
+  openConfig('observed', event)
+}
 function activate(id: string) {
   tab.value = id
   router.replace({ query: id === 'config' ? {} : { tab: id } })
 }
 </script>
 <template>
-  <div class="page-header">
+  <div class="page-header workbench-header">
     <div>
-      <p class="eyebrow">MODEL STABILITY LAB</p>
-      <h1>{{ comparing ? '实际数据漂移检测' : '漂移压力测试' }}</h1>
-      <p>
-        {{
-          comparing
-            ? '固定正常时期的基准，检测每天采集的数据相对于基准的分布变化。'
-            : '了解输入变化如何影响模型，找到更有依据的监控阈值。'
-        }}
+      <h1>{{ viewCompare ? '实际数据漂移检测' : '漂移压力测试' }}</h1>
+      <p v-if="tab === 'config'">{{ comparing ? '固定基准，选择新批次即可检测。模型与真实标签可选。' : '调整数据分布，观察模型表现与告警变化。' }}</p>
+      <p v-else-if="completed" class="experiment-summary" :title="completedSummary">
+        基准 {{ completed.datasetName }}<template v-if="completed.currentDatasetName"> → 待检测 {{ completed.currentDatasetName }}</template>
       </p>
+      <p v-else>{{ store.running ? '实验正在运行' : '完成实验后可查看结果。' }}</p>
     </div>
-    <div class="header-actions">
-      <button class="btn" :disabled="store.running || uploading || updatingLabel" @click="loadDemo">
-        <Icon name="reset" :size="14" />
-        加载示例
+    <div class="header-actions" role="group" aria-label="实验操作">
+      <button v-if="!guest && (tab === 'config' || completed)" class="header-tool" :disabled="busy" @click="templates=true">
+        <Icon name="template" />实验模板
       </button>
-      <button
-        class="btn"
-        title="前往报告与导出"
-        :disabled="!completed"
-        @click="activate('report')"
-      >
-        <Icon name="file" :size="14" />
-        查看导出
+      <button v-if="tab === 'config'" class="header-tool" :disabled="busy" @click="loadDemo">
+        <Icon name="reset" />加载示例
       </button>
-      <button v-if="tab !== 'config'" class="btn success" :disabled="!canRun" @click="run()">
-        <Icon
-          :name="store.running ? 'loader' : 'play'"
-          :class="{ spin: store.running }"
-          :size="14"
-        />
-        {{ store.running ? '实验运行中' : runLabel }}
-      </button>
+      <template v-if="tab !== 'config' && completed">
+        <button class="header-tool" title="前往报告与导出" @click="activate('report')">
+          <Icon name="file" />查看导出
+        </button>
+        <button v-if="viewCompare" class="header-primary" :disabled="busy" @click="nextBatch($event)">
+          检测下一批数据<Icon name="arrow" class="action-arrow" />
+        </button>
+        <button v-else class="header-primary" :disabled="busy" @click="copyExperiment">
+          <Icon name="copy" />复制配置
+        </button>
+      </template>
     </div>
   </div>
-  <section class="panel mode-selector mb-20" aria-label="检测模式">
-    <div class="panel-body">
+  <div class="experiment-controls">
+  <section v-if="tab === 'config'" class="mode-selector" aria-label="检测模式">
+    <div>
       <div
         class="segmented-control"
         :style="{ '--selected-segment': comparing ? 1 : 0 }"
@@ -505,44 +581,25 @@ function activate(id: string) {
           实际数据对比
         </button>
       </div>
-      <p class="small muted mt-12">
-        {{
-          comparing
-            ? '基准保持固定，每次只更换待检测数据。使用两份数据的全部样本，无需模型或真实标签也能检测数据漂移。'
-            : '从基准数据生成可控变化场景，测试检测器与模型对输入扰动的响应。'
-        }}
-      </p>
     </div>
   </section>
-  <div v-if="tab === 'config'" class="summary-bar">
-    <div class="summary-cell">
-      <span>基准数据集</span>
-      <strong>
-        <Icon name="database" :size="13" class="summary-icon" />
-        {{ dataset?.name || '未选择' }}
-      </strong>
-    </div>
-    <div class="summary-cell">
-      <span>样本数</span>
-      <strong>{{ dataset?.profile.rows.toLocaleString() }}</strong>
-    </div>
-    <div class="summary-cell">
-      <span>特征</span>
-      <strong>{{ fields.length }} 个</strong>
-    </div>
-    <div class="summary-cell">
-      <span>目标字段</span>
-      <strong>
-        {{ dataset?.label || '未选择标签' }}
-        <small v-if="dataset?.label" class="summary-qualifier">· 二分类</small>
-      </strong>
-    </div>
-    <div class="summary-cell">
-      <span>模型</span>
-      <strong>
-        {{ model?.algorithm || '仅数据漂移' }} {{ model?.version ? 'v' + model.version : '' }}
-      </strong>
-    </div>
+  <div v-else class="experiment-picker form-field">
+    <select
+      aria-label="切换实验"
+      :title="completedSummary"
+      :value="completed?.id ?? ''"
+      :disabled="busy || switching || !savedExperiments.length"
+      @change="switchExperiment"
+    >
+      <button type="button"><component :is="'selectedcontent'" /></button>
+      <option v-if="!completed" disabled value="">
+        {{ savedExperiments.length ? '选择已完成的实验' : '暂无已完成的实验' }}
+      </option>
+      <option v-for="item in savedExperiments" :key="item.id" :value="item.id">
+        <span>{{ item.name }} <small>{{ date(item.createdAt) }} · {{ item.id.slice(-5) }}</small></span>
+      </option>
+    </select>
+    <HelpTip v-if="completed" label="实验详情" :text="completedSummary" />
   </div>
   <nav class="work-tabs" aria-label="实验流程">
     <div
@@ -558,10 +615,16 @@ function activate(id: string) {
         @click="activate(t.id)"
       >
         <Icon :name="t.icon" :size="14" aria-hidden="true" />
-        {{ comparing && t.id === 'config' ? '检测配置' : t.label }}
+        {{ viewCompare && t.id === 'config' ? '检测配置' : t.label }}
       </button>
     </div>
   </nav>
+  </div>
+  <div v-if="tab === 'config' && store.draftRules" class="info-strip amber mb-16 wrap">
+    <span>沿用保存的规则 · PSI {{ store.draftRules.warning }} / {{ store.draftRules.critical }} · F1 下降 {{ (store.draftRules.impact*100).toFixed(2) }} 个百分点</span>
+    <button class="link-button" :disabled="busy" @click="store.draftRules=null">使用工作区规则</button>
+  </div>
+
   <div v-if="store.running && tab !== 'config'" class="experiment-banner">
     <Icon
       :name="completed ? 'success' : 'loader'"
@@ -592,8 +655,8 @@ function activate(id: string) {
   <div v-if="store.current?.status === 'failed'" class="error-box mb-20">
     <strong>实验未能完成</strong>
     <p>{{ store.current.error }}</p>
-    <button class="link-button mt-8" :disabled="!canRun" @click="run()">
-      重新运行
+    <button class="link-button mt-8" :disabled="busy" @click="run(store.current.request)">
+      按失败实验原配置重试
       <Icon name="refresh" :size="12" />
     </button>
   </div>
@@ -718,26 +781,20 @@ function activate(id: string) {
       </section>
     </div>
   </section>
-  <template v-else-if="completed">
-    <div class="info-strip mb-20 experiment-strip">
-      <Icon name="clock" :size="13" />
-      <span class="experiment-summary" :title="completedSummary">
-        {{ tab === 'calibration' ? '当前实验：' : '实验：' }}<strong>{{ completed.name }}</strong>
-        <template v-if="tab !== 'calibration'">
-          · 基准 {{ completed.datasetName }}
-          <template v-if="completed.currentDatasetName"> → 待检测 {{ completed.currentDatasetName }}</template>
-          · {{ completedModel }}
-        </template>
-      </span>
-      <RouterLink to="/history" class="link-button">
-        切换实验
-      </RouterLink>
-    </div>
-    <Results v-if="tab === 'results'" :experiment="completed" @calibrate="activate('calibration')" />
+  <section v-if="tab === 'config' && recent.length" class="panel recent">
+    <header class="panel-head"><h2>最近实验</h2><RouterLink to="/history" class="link-button">查看全部 →</RouterLink></header>
+    <button v-for="e in recent" :key="e.id" class="recent-item" :disabled="busy" @click="inspect(e.id)">
+      <span>{{ e.name }}</span><span class="muted">{{ e.request.mode==='compare' ? '实际检测' : '模拟压力' }}</span>
+      <span>{{ e.request.mode==='compare' ? (e.summary?.driftFields ?? '—')+' 个异常字段' : (e.summary?.impacted ?? '—')+' 个告警场景' }}</span>
+    </button>
+  </section>
+  <ExperimentTemplates v-if="templates" :request="tab==='config' ? (canRun && dataset ? draftRequest(dataset.id) : null) : completed?.request ?? null" @close="templates=false" @loaded="templates=false; activate('config')" />
+  <template v-if="tab !== 'config' && completed">
+    <Results :key="completed.id" v-if="tab === 'results'" :experiment="completed" @calibrate="activate('calibration')" />
     <Calibration v-else-if="tab === 'calibration'" :key="completed.id" :experiment="completed" />
-    <Report v-else :experiment="completed" />
+    <Report v-else :key="completed.id" :experiment="completed" />
   </template>
-  <section v-else class="panel">
+  <section v-else-if="tab !== 'config'" class="panel">
     <div class="empty-state">
       <div class="empty-symbol">
         <Icon
@@ -800,11 +857,14 @@ function activate(id: string) {
       <button
         class="btn sm mt-12"
         :disabled="uploading || updatingLabel || store.running"
+        @dragover.prevent
+        @drop.prevent="uploadDataset($event.dataTransfer?.files[0], 'reference')"
         @click="chooseCsv(baselineInput)"
       >
         <Icon name="upload" :size="13" />
         {{ guest ? '登录后导入基准 CSV' : '导入基准 CSV' }}
       </button>
+      <span v-if="!guest" class="small muted">　或拖放 CSV 到导入按钮</span>
       <input
         ref="baselineInput"
         type="file"
@@ -830,6 +890,7 @@ function activate(id: string) {
             }}{{ dataset?.profile.labelCandidates.includes(f.name) ? ' · 二分类候选' : '' }}
           </option>
         </select>
+        <small v-if="!dataset.label && dataset.profile.labelCandidates.length">二分类候选仅供参考。未指定标签时，这些字段仍参与漂移检测。</small>
         <small v-if="model?.id === 'bank-logistic-v1'">
           示例模型的真实标签为 y；job 等字段用于模型输入。
         </small>
@@ -858,11 +919,14 @@ function activate(id: string) {
       <button
         class="btn sm mt-12"
         :disabled="uploading || store.running"
+        @dragover.prevent
+        @drop.prevent="uploadDataset($event.dataTransfer?.files[0], 'current')"
         @click="chooseCsv(currentInput)"
       >
         <Icon name="upload" :size="13" />
         {{ uploading ? '正在导入…' : '导入待检测 CSV' }}
       </button>
+      <span v-if="!guest" class="small muted">　或拖放 CSV 到导入按钮</span>
       <input
         ref="currentInput"
         type="file"
@@ -879,6 +943,7 @@ function activate(id: string) {
             {{ f.name }}
           </option>
         </select>
+        <button v-if="store.batchLabel && !store.currentLabel && currentDataset.profile.fields.some(f => f.name === store.batchLabel)" class="link-button" @click="store.currentLabel=store.batchLabel">确认沿用上批标签 {{ store.batchLabel }}</button>
         <small>只有已获得的实际结果才能作为标签。没有标签仍可检测数据漂移。</small>
       </div>
       <div v-if="comparisonProblem" class="info-strip amber mt-12">
@@ -887,7 +952,11 @@ function activate(id: string) {
       <div v-else class="info-strip mt-12">
         {{ dataset?.profile.rows.toLocaleString() }} 行基准 →
         {{ currentDataset?.profile.rows.toLocaleString() }}
-        行待检测数据，按基准字段名称对齐；额外字段会在结果中说明。
+        行待检测数据
+        <span v-if="check"> · {{check.matched}} 个检测字段匹配
+          <template v-if="check.excluded.length"> · 已排除 {{check.excluded.join('、')}}</template>
+          <template v-if="check.extras.length"> · 额外字段 {{check.extras.join('、')}}</template>
+        </span>
       </div>
       <div class="form-field mt-12">
         <label for="comparison-name">检测名称</label>
@@ -900,6 +969,7 @@ function activate(id: string) {
       </div>
     </template>
     <template v-else-if="configPanel === 'model'">
+      <button v-if="store.batchMapping" class="link-button" @click="store.batchMapping=null; store.activeModelId=null; store.importedPredictions=null; closeConfig()">本批仅检测数据</button>
       <div class="form-field">
         <label class="screen-reader" for="model-select">选择模型</label>
         <select id="model-select" v-model="store.activeModelId" @change="store.importedPredictions = null">
@@ -1017,11 +1087,13 @@ function activate(id: string) {
           >
             <span></span>
           </button>
+          <button v-if="!guest && s.enabled && candidates(s).length>1" class="link-button"
+            :disabled="store.scenarios.length>=20" :aria-label="scenarioMeta[s.type].name+'添加同强度字段'" @click="addPeer(s)">+ 同强度字段</button>
           <button
-            v-if="s.id.startsWith('missing-') && s.type === 'missing'"
+            v-if="s.id.startsWith('peer-') || (s.id.startsWith('missing-') && s.type === 'missing')"
             type="button"
             class="btn sm subtle"
-            aria-label="移除缺失场景"
+            :aria-label="s.id.startsWith('peer-')?'移除同强度字段':'移除缺失场景'"
             @click="store.scenarios = store.scenarios.filter((scenario) => scenario.id !== s.id)"
           >
             <Icon name="x" :size="13" />
@@ -1040,15 +1112,10 @@ function activate(id: string) {
                 {{ f.name }}
               </option>
             </select>
-            <output class="range-output">
-              {{
-                s.type === 'mean_shift' || s.type === 'variance'
-                  ? s.strength >= 0
-                    ? '+'
-                    : ''
-                  : ''
-              }}{{ s.strength }}%
-            </output>
+            <label class="strength-input">
+              <input type="number" step="any" :min="scenarioMeta[s.type].min" :max="scenarioMeta[s.type].max"
+                :aria-label="scenarioMeta[s.type].name+'强度百分比'" v-model.number="s.strength" :disabled="!s.enabled"/> %
+            </label>
           </div>
           <select
             v-if="s.type === 'categorical'"
@@ -1070,7 +1137,7 @@ function activate(id: string) {
           <div class="range-track">
             <input
               v-model.number="s.strength"
-              type="range"
+              type="range" step="0.1"
               :min="scenarioMeta[s.type].min"
               :max="scenarioMeta[s.type].max"
               :disabled="!s.enabled"
@@ -1195,24 +1262,56 @@ function activate(id: string) {
 </template>
 
 <style scoped>
-.experiment-strip > svg,
-.experiment-strip > .link-button {
-  flex-shrink: 0;
+.strength-input {display:flex;align-items:center;gap:4px;color:var(--muted)}
+.strength-input input {width:72px;border:1px solid var(--control-line);border-radius:6px;background:var(--field);color:var(--ink);padding:6px;font:inherit}
+
+.recent { margin-bottom: 20px; }
+.recent-item { display:grid; width:100%; grid-template-columns:minmax(0,1fr) auto auto; gap:18px; align-items:center; background:none; color:var(--ink); padding:12px 20px; border:0; border-top:1px solid var(--line); text-align:left; font-size:13px; }
+.recent-item:hover {background:var(--raised)}
+.recent-item span:first-child {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.workbench-header > div:first-child {
+  min-width: 0;
+  max-width: 100%;
 }
-.experiment-strip > .link-button {
-  margin-left: auto;
-  white-space: nowrap;
-}
-.experiment-summary {
+.workbench-header p {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.workbench-header .header-actions { flex-wrap: nowrap; }
+.mode-selector > div { display: flex }
+.experiment-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.mode-selector, .experiment-picker {
+  flex: 1 1 224px;
+  min-width: 0;
+  min-height: 42px;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+}
+.experiment-picker {
+  max-width: 380px;
+  gap: 10px;
+}
+.experiment-picker select {
+  min-width: 0;
+  height: 40px;
+  padding-inline: 15px;
+  border-radius: 20px;
+}
+.work-tabs {
+  width: min(100%, 456px);
+  margin: 0 0 0 auto;
+}
+.work-tabs .segmented-control { width: 100% }
 @media (max-width: 700px) {
-  .experiment-summary {
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
+  .work-tabs, .experiment-picker { width: 100%; max-width: none }
 }
 .workflow-diagram {
   display: grid;
@@ -1221,7 +1320,7 @@ function activate(id: string) {
   max-width: 1120px;
   min-width: 0;
   margin-inline: auto;
-  padding: 42px clamp(24px, 5%, 64px);
+  padding: 24px clamp(24px, 5%, 64px);
 }
 .workflow-inputs {
   display: grid;

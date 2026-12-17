@@ -5,8 +5,21 @@ const backend = 'http://127.0.0.1:8000'
 
 export default defineConfig({
   plugins: [vue()],
+  optimizeDeps: { entries: ['index.html'] },
   server: {
     port: 5173,
+    // Python environments, datasets and per-run test workspaces can contain tens of thousands of files.
+    watch: {
+      ignored: [
+        '**/.venv/**',
+        '**/__pycache__/**',
+        '**/.pytest_cache/**',
+        '**/.pytest-tmp/**',
+        '**/test-workspace/**',
+        '**/localdata/**',
+        '**/Test-model-datas/**',
+      ],
+    },
     proxy: {
       '/api': {
         target: backend,

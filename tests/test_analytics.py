@@ -4,7 +4,9 @@ import numpy as np
 import pandas as pd
 import pytest
 from backend.analytics import (
+    batch_signals,
     benjamini_hochberg,
+    calibrate_observed,
     calibration,
     calibration_samples,
     detect,
@@ -55,13 +57,13 @@ def test_identical_data_psi_zero_and_new_values_finite(frame):
     assert distribution(frame.value,shifted,'numeric')['psi']>1
 
 
-def test_vectorized_categorical_distribution_matches_legacy_psi_with_missing_and_new_categories():
+def test_categorical_distribution_with_missing_and_new_categories():
     reference = pd.Series(['a'] * 40 + ['b'] * 30 + ['c'] * 20 + [None] * 10)
     current = pd.Series(['a'] * 25 + ['b'] * 35 + ['new'] * 25 + [None] * 15)
     reference_values = reference.dropna().astype(str)
     current_values = current.dropna().astype(str)
     categories = pd.concat([reference_values, current_values]).value_counts().head(12).index.tolist()
-    labels = categories + (['其他'] if reference_values.nunique() + current_values.nunique() > len(categories) else [])
+    labels = categories.copy()
     reference_counts = [(reference_values == category).sum() for category in categories]
     current_counts = [(current_values == category).sum() for category in categories]
     if len(labels) > len(categories):
@@ -205,6 +207,49 @@ def test_invalid_prediction_shapes_and_probabilities():
 
 def test_calibration_no_labels_cannot_claim_recommendation():
     assert not calibration([],None,{'impact':.03})['available']
+
+
+def test_batch_signals_keep_direction_and_support_unlabelled_predictions():
+    baseline = {'positiveRate': .5, 'probability': [.5, .5], 'metrics': {'confusion': [[2, 1], [0, 1]]}}
+    current = {'positiveRate': .25, 'probability': [.75, .25], 'metrics': {'confusion': [[2, 0], [1, 1]]}}
+    result = {'baseline': baseline, 'scenarios': [{'evaluation': current}]}
+    assert batch_signals(result) == {'predictionDelta': -.25, 'actualDelta': .25, 'probabilityDistance': .25}
+    current.update(metrics=None, probability=None)
+    assert batch_signals(result) == {'predictionDelta': -.25, 'actualDelta': None, 'probabilityDistance': None}
+
+
+def test_chronological_calibration_never_rebalances_by_outcome_or_refits_on_holdout():
+    def batch(drop, rate):
+        scene = scored_scenario(.9 - drop, kind='observed')
+        scene.update(f1Drop=drop, fields=[])
+        scene['evaluation']['positiveRate'] = rate
+        return {'baseline': {'metrics': {'f1': .9}, 'positiveRate': .5}, 'scenarios': [scene]}
+
+    rules = {'impact': .03, 'prediction_change': .15}
+    steady, up, down = batch(0, .5), batch(.1, .75), batch(.1, .25)
+    blocked = calibrate_observed([steady] * 4 + [up] * 4, rules)
+    assert blocked['screening']['tuningAffected'] == 0
+    assert blocked['screening']['validationAffected'] == 4
+    assert all(report['candidate'] is None for report in blocked['families'].values())
+    tuning = [steady, up, steady, down]
+    good = calibrate_observed(tuning * 2, rules)['families']['prediction_change']
+    assert good['best']['threshold'] == .25
+    assert good['validation']['tp'] == 2
+    # A candidate that passes the minimum recall can still be strictly worse than the old rule.
+    worse = calibrate_observed(tuning + [steady, up, steady, batch(.1, .7)], rules)['families']['prediction_change']
+    assert worse['validation']['recall'] == .5
+    assert worse['previousValidation']['tp'] == 2
+    assert worse['best'] is None and '保留原阈值' in worse['reason']
+    shifted = calibrate_observed(tuning + [steady, batch(.1, .6)] * 2, rules)['families']['prediction_change']
+    assert shifted['candidate'] == good['candidate']
+    assert shifted['validation']['fn'] == 2 and shifted['best'] is None
+    sparse = calibrate_observed(tuning + [up] * 4, rules)['families']['prediction_change']
+    assert sparse['candidate'] == good['candidate'] and sparse['best'] is None
+    unknown = batch(.1, None)
+    missing = calibrate_observed(tuning + tuning + [unknown], rules)
+    assert missing['predictionReplay']['skipped'] == 1
+    assert missing['families']['prediction_change']['best'] is None
+    assert '预测正类比例' in missing['families']['prediction_change']['reason']
 
 
 def test_single_field_psi_locks_field_and_threshold_before_validation():
@@ -377,3 +422,73 @@ def test_experiment_reports_field_progress_and_honors_cancellation_during_detect
                        predictor=None)
     assert any('已完成 0/2 个字段' in message for message in messages)
     assert any('已完成 1/2 个字段' in message for message in messages)
+
+
+def test_categorical_numeric_codes_match_across_batch_dtypes():
+    from backend.analytics import distribution
+    import pandas as pd
+
+    reference = pd.Series([0, 1, 2] * 20)
+    assert distribution(reference, reference.astype(float), 'categorical')['psi'] == 0
+
+
+def test_tail_replacement_is_detected_even_if_chart_looks_unchanged():
+    def frame(prefix):
+        common = [str(i) for i in range(12) for _ in range(100)]
+        return pd.DataFrame({'dest': common + [f'{prefix}{i}' for i in range(100)] * 6})
+
+    rules = {'warning': .5, 'critical': .6, 'pvalue': .05, 'missing': .1}
+    field = detect(frame('A'), frame('B'), None, rules)[0]
+    chart = field['distribution']
+    assert chart['reference'] == chart['current']
+    assert len(chart['labels']) == 14
+    assert chart['newCategories'] == chart['lostCategories'] == 100
+    assert chart['newCategoryShare'] == pytest.approx(1 / 3)
+    assert field['method'] == 'psi_only'
+    assert field['risk'] == 'critical' and field['psi'] > .6
+
+
+def test_calibration_adds_tuning_only_cutoffs_between_grid_points():
+    base, rules = {'metrics': {'f1': .9}}, {'impact': .03}
+    tuning = [scored_scenario(.9, psi=.11), scored_scenario(.9, psi=.12),
+              scored_scenario(.7, psi=.14), scored_scenario(.8, psi=.145)]
+    cal = calibration(tuning, base, rules, select=True)
+    family = cal['families']['psi']
+    assert family['candidate']['threshold'] == pytest.approx(.13)
+    assert family['best'] is None
+    validate_calibration(cal, tuning, base, rules)
+    assert family['best']['threshold'] == pytest.approx(.13)
+
+
+def test_pair_is_locked_before_holdout_and_both_fields_must_contribute():
+    base, rules = {'metrics': {'f1': .9}}, {'impact': .03}
+
+    def case(field, affected=True):
+        return {**scored_scenario(.7 if affected else .9, psi=1.),
+                'fieldPsi': {name: float(name == field) for name in ['a', 'b', 'c', 'd']}}
+
+    tuning = [case('a')] * 3 + [case('b')] * 3 + [case('c')] + [case('d', False)] * 5
+    cal = calibration(tuning, base, rules, select=True)
+    perf = cal['psiPerformance']
+    assert (perf['field'], perf['secondField']) == ('a', 'b')
+    assert perf['uniqueHits'] == [3, 3] and perf['best'] is None
+    validate_calibration(cal, tuning, base, rules)
+    assert perf['best']['threshold'] == .5
+    # Overall recall passes, but b no longer adds enough unique detections.
+    validation = [case('a')] * 5 + [case('b'), case('c')] + [case('d', False)] * 5
+    validate_calibration(cal, validation, base, rules)
+    assert perf['validationUniqueHits'] == [5, 1] and perf['best'] is None
+    assert perf['validation']['threshold'] == .5
+
+
+def test_noise_check_vetoes_sensitive_rule_and_is_reproducible():
+    from backend.analytics import check_psi_noise
+    frame = pd.DataFrame({'a': np.arange(300, dtype=float)})
+    def check(t):
+        report = {'field': 'a', 'candidate': {'threshold': t}, 'best': {'threshold': t}}
+        check_psi_noise(report, frame, None, 42, lambda: False)
+        return report
+    rejected = check(.00001)
+    assert rejected['best'] is None and rejected['noiseCheck']['hits'] > 10
+    assert rejected == check(.00001)
+    assert check(5.)['best'] is not None

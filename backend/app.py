@@ -19,8 +19,8 @@ from . import storage as db
 from .accounts import (Workspace, guest_workspace, init_accounts, joblib_available, local_workspace,
                        model_workspace, personal_workspace, public_origin, router as account_router, workspace)
 from .analytics import (HIGH_CARDINALITY_THRESHOLD, read_csv, profile, load_predictor, evaluate, run_experiment, run_comparison,
-                        comparison_frames, field_missing_thresholds, psi_performance_rule, calibration, validate_calibration,
-                        CALIBRATION_CRITERIA)
+                        comparison_frames, omitted, field_missing_thresholds, psi_performance_rule,
+                        batch_signals, calibrate_observed)
 from pydantic import ValidationError
 from .model_runtime import ModelRuntime, Worker
 from .predictions import evaluate_batch
@@ -180,10 +180,9 @@ async def upload_dataset(file: UploadFile=File(...), role: DatasetRole | None=No
         raise HTTPException(422,'仅支持 .csv 文件')
     content=await file.read(30*1024*1024+1)
     frame=await asyncio.to_thread(read_csv,content,keep_source=True)
-    candidates=profile(frame)['labelCandidates']
     return await asyncio.to_thread(add_dataset,frame,Path(file.filename).stem,
                                    '本地导入' if current.owner == db.LOCAL else 'CSV 导入',
-                                   label=candidates[-1] if candidates else None,role=role,owner=current.owner)
+                                   label=None,role=role,owner=current.owner)
 
 
 @app.patch('/api/datasets/{key}')
@@ -198,6 +197,12 @@ def update_dataset(key: str, payload: DatasetUpdate, current: Workspace = Depend
         raise HTTPException(422, '内置示例固定用作基准数据')
     if payload.name is None:
         changes.pop('name', None)
+    settings = changes.get('field_settings', item.get('field_settings', {}))
+    label = changes.get('label', item.get('label'))
+    if label in settings:
+        raise HTTPException(422, '标签列不能同时指定字段类型或用途，请先设为自动')
+    if 'field_settings' in changes:
+        changes['profile'] = profile(dataframe(item, current.owner), settings)
     item.update(changes)
     return db.put('datasets',item,current.owner)
 
@@ -487,6 +492,43 @@ def execute(key, dataset, model, payload, event, current_dataset, owner, importe
         cancellations.pop(key,None)
 
 
+@app.post('/api/comparison-check')
+def comparison_check(payload: RunRequest, current: Workspace = Depends(personal_workspace)):
+    if payload.mode != 'compare':
+        raise HTTPException(422, '请选择实际数据对比')
+    dataset = require('datasets', payload.dataset_id, current.owner)
+    observed = require('datasets', payload.current_dataset_id, current.owner)
+    settings = dataset.get('field_settings', {})
+    config = payload.predictions
+    ids = (config.reference.data_id_column, config.current.data_id_column) if config else (None, None)
+    ref, _, extras = comparison_frames(dataframe(dataset, current.owner), dataframe(observed, current.owner),
+                                      payload.label, payload.current_label, id_columns=ids,
+                                      settings=settings, model_inputs=bool(payload.model_id))
+    return {'matched': len(set(ref.columns) - omitted(settings)), 'extras': extras,
+            'excluded': sorted(omitted(settings))}
+
+
+@app.get('/api/batch-trends')
+def batch_trends(current: Workspace = Depends(workspace)):
+    rows = []
+    for item in db.all_items('experiments', current.owner):
+        req = item['request']
+        if item['status'] != 'completed' or req.get('mode') != 'compare':
+            continue
+        result = item['result']
+        scene = result['scenarios'][0]
+        metrics = (scene.get('evaluation') or {}).get('metrics') or {}
+        fields = [{key: f.get(key) for key in (
+            'name', 'psi', 'risk', 'method', 'pvalue', 'adjustedPvalue', 'missing', 'missingThreshold'
+        )} for f in scene['fields']]
+        rows.append({'id': item['id'], 'correction': result.get('pvalueCorrection'),
+                     'categoricalPsi': result.get('categoricalPsi', 'top12'),
+                     'baselineF1': ((result.get('baseline') or {}).get('metrics') or {}).get('f1'),
+                     'f1Drop': scene.get('f1Drop'), 'f1': metrics.get('f1'), 'fields': fields,
+                     **batch_signals(result)})
+    return rows
+
+
 @app.post('/api/experiments',status_code=202)
 def create_experiment(payload: RunRequest, request: Request, response: Response,
                       current: Workspace = Depends(workspace)):
@@ -510,7 +552,13 @@ def submit_experiment(payload: RunRequest, current: Workspace, allow_joblib: boo
     dataset=require('datasets',payload.dataset_id,owner)
     current_dataset=require('datasets',payload.current_dataset_id,owner) if payload.mode=='compare' else None
     model=require_model(payload.model_id, owner, allow_joblib) if payload.model_id else None
+    settings = dataset.get('field_settings', {})
+    if payload.field_settings is not None and payload.field_settings != settings:
+        raise HTTPException(409, '基准字段配置已变化，请刷新后重新配置实验')
+    payload.field_settings = settings
     fields={f['name']:f for f in dataset['profile']['fields']}
+    if not set(fields) - omitted(settings) - {payload.label}:
+        raise HTTPException(422, '请至少保留一个检测字段')
     if payload.label and payload.label not in fields:
         raise HTTPException(422,'标签列不存在')
     if model and model['kind']=='builtin':
@@ -532,7 +580,7 @@ def submit_experiment(payload: RunRequest, current: Workspace, allow_joblib: boo
         reference, observed = dataframe(dataset, owner), dataframe(current_dataset, owner)
         config = payload.predictions
         ids = (config.reference.data_id_column, config.current.data_id_column) if config else (None, None)
-        comparison_frames(reference, observed, payload.label, payload.current_label, id_columns=ids)
+        comparison_frames(reference, observed, payload.label, payload.current_label, id_columns=ids, settings=settings, model_inputs=bool(model))
         if config:
             classes = {'positiveClass': config.positive_class, 'negativeClass': config.negative_class}
             imported = []
@@ -548,6 +596,8 @@ def submit_experiment(payload: RunRequest, current: Workspace, allow_joblib: boo
                     raise HTTPException(404, f'{side}预测 CSV 已移除，请重新导入。') from error
                 imported.append(evaluate_batch(frame, label, table, mapping, classes, side))
     for s in enabled:
+        if s.field in omitted(settings):
+            raise HTTPException(422, f'{s.field} 已排除，不能用于扰动')
         if s.field not in fields or s.field==payload.label:
             raise HTTPException(422,f'场景字段 {s.field} 不存在或被选为标签')
         if s.type in ('mean_shift','variance','outlier') and fields[s.field]['type']!='numeric':
@@ -672,8 +722,14 @@ def comparable_batch(anchor, item):
             and request.get('model_id') and request['model_id'] == context.get('model_id')
             and item.get('modelVersion') == anchor.get('modelVersion')
             and request['dataset_id'] == context['dataset_id'] and request.get('label') == context.get('label')
+            and (request.get('field_settings') or {}) == (context.get('field_settings') or {})
+            and result.get('categoricalPsi') == (anchor.get('result') or {}).get('categoricalPsi')
             and result.get('pvalueCorrection') == 'benjamini-hochberg' and result['scenarios'][0].get('f1Drop') is not None
             and min(result['rows'], result['currentRows']) >= context['rules']['min_samples'])
+
+
+def batch_order(item):
+    return item['createdAt'], item['id']
 
 
 @app.get('/api/experiments/{key}/calibration-batches')
@@ -683,10 +739,12 @@ def calibration_batches(key: str, current: Workspace = Depends(personal_workspac
     for item in db.all_items('experiments', current.owner):
         if comparable_batch(anchor, item):
             dataset_id = item['request']['current_dataset_id']
-            batches.setdefault(dataset_id, {'id': item['id'], 'name': item['name'], 'datasetName': item.get('currentDatasetName'),
-                                            'createdAt': item['createdAt'], 'rows': item['result']['currentRows'],
-                                            'f1Drop': item['result']['scenarios'][0]['f1Drop']})
-    return list(batches.values())
+            if dataset_id not in batches or batch_order(item) > batch_order(batches[dataset_id]):
+                batches[dataset_id] = item
+    return [{'id': item['id'], 'name': item['name'], 'datasetName': item.get('currentDatasetName'),
+             'createdAt': item['createdAt'], 'rows': item['result']['currentRows'],
+             'f1Drop': item['result']['scenarios'][0]['f1Drop'], **batch_signals(item['result'])}
+            for item in sorted(batches.values(), key=batch_order)]
 
 
 @app.post('/api/experiments/{key}/calibration-batches')
@@ -698,29 +756,7 @@ def calibrate_batches(key: str, payload: BatchCalibrationRequest, current: Works
         raise HTTPException(422, '请选择使用相同基准、模型和真实标签，且满足最少样本数的已完成对比。')
     if len({item['request']['current_dataset_id'] for item in items}) != len(items):
         raise HTTPException(422, '每份待检测数据只能参加一次校准。')
-    groups = {False: [], True: []}
-    for item in sorted(items, key=lambda entry: (entry['createdAt'], entry['id'])):
-        observed = item['result']['scenarios'][0]
-        affected = observed['f1Drop'] >= rules['impact']
-        groups[affected].append({**observed,
-                                 'fieldPsi': {field['name']: field['psi'] for field in observed['fields']},
-                                 'fieldMissing': {field['name']: field['missing'] for field in observed['fields']}})
-    # Allocate earlier experiments in each outcome group to threshold selection.
-    tuning, validation = [], []
-    for group in groups.values():
-        midpoint = (len(group) + 1) // 2
-        tuning.extend(group[:midpoint])
-        validation.extend(group[midpoint:])
-    minimum = CALIBRATION_CRITERIA['minScenariosPerClass'] * 2
-    enough = all(len(group) >= minimum for group in groups.values())
-    baseline = items[0]['result']['baseline']
-    reason = f'实际批次校准至少需要 {minimum} 个 F1 下降达标批次和 {minimum} 个未达标批次。'
-    calibrated = calibration(tuning, baseline, rules, select=enough, unavailable=reason)
-    if enough:
-        validate_calibration(calibrated, validation, baseline, rules)
-    return {**calibrated, 'screening': {**CALIBRATION_CRITERIA, 'tuningSamples': len(tuning),
-                                     'validationSamples': len(validation), 'source': 'batches',
-                                     'affectedBatches': len(groups[True]), 'otherBatches': len(groups[False])}}
+    return calibrate_observed([item['result'] for item in sorted(items, key=batch_order)], rules)
 
 
 @app.post('/api/experiments/{key}/cancel')
@@ -757,7 +793,9 @@ def build_config(item, rules):
             'task_type':'binary_classification' if item['request']['model_id'] or item['request'].get('predictions') else 'data_drift',
             'mode':'compare' if compare else 'stress','experiment_id':item['id'],'generated_at':db.now(),
             'reference':{'dataset':item['datasetName'],'dataset_id':item['request']['dataset_id'],'rows':result['rows'],'label_column':item['request']['label']},
+            'field_settings':item['request'].get('field_settings') or {},
             'features':features,'global_rules':{'missing_rate_alert':rules['missing'],'prediction_rate_change':rules['prediction_change'],'f1_drop':rules['impact'],
+                                                'categorical_psi':result.get('categoricalPsi', 'top12'),
                                                 'pvalue_correction':item['result'].get('pvalueCorrection', 'none')},
             'monitor_window':rules['window'],'minimum_samples':rules['min_samples'],
             'calibration_scope':'实际对比使用已有规则，不根据单次结果自动推荐阈值。' if compare else '模拟校准适用于当前基准数据、模型、样本量与受控压力场景，更换后需重新校准。'}
@@ -771,12 +809,14 @@ def build_config(item, rules):
         config['reference']['seed']=item['request']['seed']
     performance = psi_performance_rule(rules, item['request'])
     if performance is not None and performance['field'] in features:
-        config['psi_performance_warning'] = {'field': performance['field'], 'threshold': performance['threshold'], 'operator': '>='}
+        target = ({'fields': [performance['field'], performance['second_field']], 'aggregation': 'max'}
+                  if performance.get('second_field') else {'field': performance['field']})
+        config['psi_performance_warning'] = {**target, 'threshold': performance['threshold'], 'operator': '>='}
     return config
 
 
 @app.get('/api/experiments/{key}/export')
-def export(key: str, format: str='yaml', current: Workspace = Depends(workspace)):
+def export(key: str, format: str='yaml', source: str='experiment', current: Workspace = Depends(workspace)):
     item=require('experiments',key,current.owner)
     if format=='report':
         result=item.get('result')
@@ -793,19 +833,63 @@ def export(key: str, format: str='yaml', current: Workspace = Depends(workspace)
             lines.append(f'- 待检测数据：{item["currentDatasetName"]}（{result["currentRows"]} 行）')
         else:
             lines.extend([f'- 随机种子：{item["request"]["seed"]}',f'- 场景：{len(result["scenarios"])}'])
-        lines.extend([f'\n{result["assumption"]}', '\n| 对比项 | 最大 PSI | F1 | F1 下降 |','|---|---:|---:|---:|'])
+        rules = item['request']['rules']
+        corrected = bool(result.get('pvalueCorrection'))
+        category_mode = '全部类别' if result.get('categoricalPsi') == 'all' else '前 12 类，其余合并（历史口径）'
+        lines.extend([
+            f'- 类别 PSI：{category_mode}',
+            f"- 实验规则：PSI 预警 ≥ {rules['warning']}，严重 ≥ {rules['critical']}；"
+            f"{'BH 校正' if corrected else '原始'} p < {rules['pvalue']}，默认缺失率 > {rules['missing']:.2%}，"
+            f"F1 下降 ≥ {rules['impact'] * 100:.2f} 个百分点",
+            f"\n{result['assumption']}",
+            '\n| 对比项 | 最大 PSI | 准确率 | 精确率 | 召回率 | F1 | AUC | 误报率 | F1 下降（百分点） |',
+            '|---|---:|---:|---:|---:|---:|---:|---:|---:|',
+        ])
+
+        def metric_row(name, evaluation, psi=None, drop=None):
+            metrics = (evaluation or {}).get('metrics') or {}
+            values = [psi] + [metrics.get(k) for k in ('accuracy', 'precision', 'recall', 'f1', 'auc')]
+            formatted = ['—' if v is None else f'{v:.3f}' for v in values]
+            tn, fp = metrics['confusion'][0] if metrics.get('confusion') else (0, 0)
+            formatted.append(f'{fp / (tn + fp):.2%}' if tn + fp else '—')
+            formatted.append(f'{drop * 100:.2f}' if drop is not None else '—')
+            return '| ' + ' | '.join([cell(name), *formatted]) + ' |'
+
+        lines.append(metric_row('基准', result.get('baseline')))
         for r in result['scenarios']:
-            metrics=r['evaluation']['metrics'] if r['evaluation'] else None
-            lines.append(f'| {r["name"]} | {r["maxPsi"]:.4f} | {metrics["f1"] if metrics else "无标签/模型"} | {r["f1Drop"] if r["f1Drop"] is not None else "—"} |')
+            lines.append(metric_row(r['name'], r['evaluation'], r['maxPsi'], r.get('f1Drop')))
+        def risk_label(field):
+            p = field.get('adjustedPvalue' if corrected else 'pvalue')
+            if (field['risk'] == 'warning' and field['psi'] < rules['warning']
+                    and field['missing'] <= field.get('missingThreshold', rules['missing'])
+                    and p is not None and p < rules['pvalue']):
+                return '统计显著'
+            return {'stable': '稳定', 'warning': '关注', 'critical': '严重'}[field['risk']]
+
         if compare:
-            lines.extend(['\n| 字段 | PSI | p 值 | 基准缺失率 | 待检测缺失率 | 风险 | 检验说明 |','|---|---:|---:|---:|---:|---|---|'])
+            lines.extend(['\n| 字段 | PSI | 原始 p 值 | BH 校正后 p 值 | 基准缺失率 | 待检测缺失率 | 缺失阈值 | 风险 | 触发原因 | 检验说明 |',
+                          '|---|---:|---:|---:|---:|---:|---:|---|---|---|'])
             for field in result['scenarios'][0]['fields']:
-                pvalue=f'{field["pvalue"]:.6g}' if field['pvalue'] is not None else '—'
+                raw, adjusted = field.get('pvalue'), field.get('adjustedPvalue')
+                p = adjusted if corrected else raw
+                limit = field.get('missingThreshold', rules['missing'])
+                reasons = []
+                if field['psi'] >= rules['warning']:
+                    reasons.append('PSI')
+                if p is not None and p < rules['pvalue']:
+                    reasons.append('BH 校正 p' if corrected else '原始 p')
+                if field['missing'] > limit:
+                    reasons.append('缺失率')
                 note = field.get('methodNote') or method_labels.get(field['method'], '—')
-                lines.append(f'| {cell(field["name"])} | {field["psi"]:.4f} | {pvalue} | {field["referenceMissing"]:.1%} | {field["missing"]:.1%} | { {"stable":"稳定","warning":"关注","critical":"严重"}[field["risk"]] } | {cell(note)} |')
+                risk = risk_label(field)
+                lines.append('| ' + ' | '.join([
+                    cell(field['name']), f"{field['psi']:.3f}",
+                    *(f'{v:.6g}' if v is not None else '—' for v in (raw, adjusted)),
+                    f"{field['referenceMissing']:.2%}", f"{field['missing']:.2%}", f'{limit:.2%}',
+                    risk, '、'.join(reasons) or '—', cell(note),
+                ]) + ' |')
             lines.extend(f'\n- {warning}' for warning in result.get('warnings',[]))
         else:
-            risk_labels = {'stable': '稳定', 'warning': '关注', 'critical': '严重'}
             for scenario in result['scenarios']:
                 top_fields = sorted(scenario['fields'], key=lambda field: field['psi'], reverse=True)[:5]
                 lines.extend([
@@ -815,10 +899,12 @@ def export(key: str, format: str='yaml', current: Workspace = Depends(workspace)
                 ])
                 for field in top_fields:
                     note = field.get('methodNote') or method_labels.get(field['method'], '—')
-                    lines.append(f'| {cell(field["name"])} | {field["psi"]:.4f} | {risk_labels[field["risk"]]} | {cell(note)} |')
+                    lines.append(f'| {cell(field["name"])} | {field["psi"]:.3f} | {risk_label(field)} | {cell(note)} |')
         content='\n'.join(lines); ext='md'; media='text/markdown'
     else:
-        rules=(db.get('settings','rules',current.owner) or {}).get('value',item['request']['rules'])
+        if source not in ('experiment', 'workspace'):
+            raise HTTPException(422, '请选择实验规则或工作区规则')
+        rules = item['request']['rules'] if source == 'experiment' else get_rules(current)
         config=build_config(item,rules)
         if format not in ('yaml','json'):
             raise HTTPException(422,'导出格式必须为 yaml、json 或 report')

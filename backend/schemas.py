@@ -1,5 +1,5 @@
 from typing import Annotated, Literal
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, model_serializer, model_validator
 
 
 class Scenario(BaseModel):
@@ -29,6 +29,21 @@ class PsiPerformanceRule(BaseModel):
     model_id: str = Field(min_length=1)
     field: str = Field(min_length=1)
     threshold: float = Field(gt=0, allow_inf_nan=False)
+    second_field: str | None = Field(default=None, min_length=1, max_length=512)
+
+    @model_validator(mode='after')
+    def distinct_fields(self):
+        if self.second_field == self.field:
+            raise ValueError('双字段 PSI 性能预警需要两个不同的字段')
+        return self
+
+    @model_serializer(mode='wrap')
+    def serialize(self, handler):
+        # Keep single-field snapshots identical to existing workspaces.
+        data = handler(self)
+        if self.second_field is None:
+            data.pop('second_field', None)
+        return data
 
 
 class Rules(BaseModel):
@@ -89,7 +104,11 @@ class ImportedPredictions(BaseModel):
         return self
 
 
+FieldSettings = dict[str, Literal['numeric', 'categorical', 'exclude', 'id', 'time']]
+
+
 class RunRequest(BaseModel):
+    field_settings: FieldSettings | None = None
     name: str = Field(min_length=1, max_length=100)
     dataset_id: str
     mode: Literal['stress', 'compare'] = 'stress'
@@ -158,6 +177,7 @@ DatasetRole = Literal['reference', 'current']
 
 
 class DatasetUpdate(BaseModel):
+    field_settings: FieldSettings = Field(default_factory=dict)
     name: str | None = Field(default=None, min_length=1, max_length=100)
     label: str | None = None
     role: DatasetRole | None = None

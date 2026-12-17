@@ -292,12 +292,10 @@ async function remove() {
         }}
       </p>
     </div>
-    <div v-if="!guest" class="header-actions">
-      <button ref="addTrigger" class="btn primary" @click="openAdd(captureModalOrigin($event))">
-        <Icon name="plus" :size="14" />
-        接入模型
-      </button>
-    </div>
+    <button v-if="!guest" ref="addTrigger" class="header-primary" @click="openAdd(captureModalOrigin($event))">
+      <Icon name="plus" />
+      接入模型
+    </button>
   </div>
   <div class="info-strip mb-20">
     <Icon name="info" />
